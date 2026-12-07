@@ -59,13 +59,13 @@ def test_resend_request_shape():
         return httpx.Response(200, json={"id": "em_1"})
 
     res = run(resend(handler, email_reply_to="team@e2b.am").send(
-        "ann@example.am", "GridBox ALERT: DigiTech Substation stopped supplying electricity at 14:02:11. Please check.",
+        "ann@example.am", "GridBox ALERT: GreenTech Academy Substation stopped supplying electricity at 14:02:11. Please check.",
         unsub_url="https://x.test/u/tok"))
     assert res.ok and res.provider_msg_id == "em_1"
     b = seen["body"]
     assert seen["url"] == "https://api.resend.com/emails" and seen["auth"] == "Bearer re_test"
     assert b["from"] == "GridBox Alerts <alerts@e2b.am>" and b["to"] == ["ann@example.am"] and b["reply_to"] == "team@e2b.am"
-    assert b["subject"] == "GridBox ALERT: DigiTech Substation stopped supplying electricity at 14:02:11"
+    assert b["subject"] == "GridBox ALERT: GreenTech Academy Substation stopped supplying electricity at 14:02:11"
     assert "https://x.test/u/tok" in b["html"] and "https://x.test/u/tok" in b["text"]
 
 
@@ -88,8 +88,8 @@ def test_resend_not_configured():
 
 
 def test_armenian_subject_is_meaningful():
-    s = ResendProvider.subject_of("GridBox ԱՀԱԶԱՆԳ. DigiTech Substation ենթակայանը 14:02:11-ից չի մատակարարում։ Խնդրում")
-    assert s.startswith("GridBox ԱՀԱԶԱՆԳ. DigiTech Substation")
+    s = ResendProvider.subject_of("GridBox ԱՀԱԶԱՆԳ. GreenTech Academy Substation ենթակայանը 14:02:11-ից չի մատակարարում։ Խնդրում")
+    assert s.startswith("GridBox ԱՀԱԶԱՆԳ. GreenTech Academy Substation")
 
 
 # ---------------------------------------------------------------- notifier fan-out by email
@@ -188,13 +188,12 @@ def test_join_page_and_sms_mode_unchanged(tmp_path, db_url):
 
 
 
-# ---------------------------------------------------------------- EMAIL_RECIPIENTS=latest (default)
+# ---------------------------------------------------------------- EMAIL_RECIPIENTS=latest
 
 def test_only_latest_signup_gets_alerts_but_all_are_kept(tmp_path, db_url):
     from datetime import timedelta
     from live.advice import di_outage_sms, di_restored_sms
-    s = Settings(alert_channel="email", public_base_url="https://x.test", sms_cooldown_s=0)
-    assert s.email_recipients == "latest"
+    s = Settings(alert_channel="email", public_base_url="https://x.test", sms_cooldown_s=0, email_recipients="latest")
     store = Store(db_url, str(tmp_path / "l.db"))
     prov = FakeEmail()
     n = Notifier(s, store, prov)
@@ -229,3 +228,53 @@ def test_only_latest_signup_gets_alerts_but_all_are_kept(tmp_path, db_url):
     store.execute("UPDATE email_subscribers SET expires_at=?", (utcnow() - timedelta(days=2),))
     assert store.delete_expired_subscribers(keep_emails=True) == 0
     assert store.count_email_subscribers() == 3
+
+
+# ---------------------------------------------------------------- EMAIL_RECIPIENTS=recent (default)
+
+def test_everyone_who_signed_up_recently_gets_the_alert(tmp_path, db_url):
+    from datetime import timedelta
+    from live.advice import di_outage_sms, di_restored_sms
+    s = Settings(alert_channel="email", public_base_url="https://x.test", sms_cooldown_s=0)
+    assert s.email_recipients == "recent" and s.email_recent_minutes == 30
+    store = Store(db_url, str(tmp_path / "r.db"))
+    prov = FakeEmail()
+    n = Notifier(s, store, prov)
+    out = di_outage_sms(station="Demo", time="10:00")
+    old = utcnow() - timedelta(hours=2)
+
+    store.upsert_email_subscriber("yesterday@x.am", "en", 24, "t0")
+    store.execute("UPDATE email_subscribers SET consent_at=?", (old,))
+    assert run(n.alert(0, event_id=1, text=out)) == 1                 # nobody recent: the latest one
+    assert [to for to, _, _ in prov.sent] == ["yesterday@x.am"]
+
+    for i, lang in enumerate(["en", "hy", "en", "hy"], 1):            # a jury of four signs up
+        store.upsert_email_subscriber(f"jury{i}@x.am", lang, 24, f"j{i}")
+    prov.sent.clear()
+    assert run(n.alert(0, event_id=2, text=out)) == 4
+    assert sorted(to for to, _, _ in prov.sent) == ["jury1@x.am", "jury2@x.am", "jury3@x.am", "jury4@x.am"]
+
+    store.unsubscribe("j2")
+    store.upsert_email_subscriber("late@x.am", "en", 24, "t5")         # joins during the outage
+    back = di_restored_sms(station="Demo", time="10:05", duration_s=300)
+    prov.sent.clear()
+    assert run(n.recovery(2, back, 3)) == 3                             # restored: who got it, still subscribed
+    assert sorted(to for to, _, _ in prov.sent) == ["jury1@x.am", "jury3@x.am", "jury4@x.am"]
+
+    # the next jury: the first group's sign-ups are now older than 30 minutes
+    store.execute("UPDATE email_subscribers SET consent_at=?", (old,))
+    store.upsert_email_subscriber("next1@x.am", "en", 24, "n1")
+    store.upsert_email_subscriber("next2@x.am", "hy", 24, "n2")
+    prov.sent.clear()
+    run(n.alert(0, event_id=4, text=out))
+    assert sorted(to for to, _, _ in prov.sent) == ["next1@x.am", "next2@x.am"]
+    assert store.delete_expired_subscribers(keep_emails=True) == 0      # every address is kept
+
+
+def test_email_recipients_env_parsing(monkeypatch):
+    for raw, want in [("", "recent"), ("ALL", "all"), ("latest", "latest"), ("last", "latest"),
+                      ("recent", "recent"), ("nonsense", "recent")]:
+        monkeypatch.setenv("EMAIL_RECIPIENTS", raw)
+        assert Settings.from_env().email_recipients == want
+    monkeypatch.setenv("EMAIL_RECENT_MINUTES", "10")
+    assert Settings.from_env().email_recent_minutes == 10

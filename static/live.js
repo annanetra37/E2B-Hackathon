@@ -226,7 +226,17 @@ function renderUpdated() {
 
 // ------------------------------------------------------------------ events
 function eventText(e) {
-  const sms = e.smsSent ? ` · SMS to ${e.smsSent} phone${e.smsSent === 1 ? "" : "s"}` : "";
+  const t = eventText0(e);
+  if (e.kind !== "incident") return t;
+  const extra = [];
+  if (typeof e.alertS === "number") extra.push(`alert in ${e.alertS.toFixed(1)} s`);
+  if (e.ackBy) extra.push(`ack ${e.ackBy} (${(e.ackS ?? 0).toFixed(0)} s)`);
+  return extra.length ? `${t} · ${extra.join(" · ")}` : t;
+}
+
+function eventText0(e) {
+  const unit = (S.alertChannel || window.ALERT_CHANNEL) === "email" ? ["email", "address", "addresses"] : ["SMS", "phone", "phones"];
+  const sms = e.smsSent ? ` · ${unit[0]} to ${e.smsSent} ${e.smsSent === 1 ? unit[1] : unit[2]}` : "";
   if (S.signal === "di") {
     if (e.toState === "red" && e.fromState !== "red") {
       const lasted = e.durationS != null ? ` · lasted ${fmtDur(e.durationS)}` : (e.id === S.events.find(x => x.toState === "red")?.id && S.status === "red" ? " · ongoing" : "");
@@ -255,7 +265,63 @@ function renderEvents() {
     <span class="ev-text"><span class="mark"></span>${esc(eventText(e))}</span></li>`).join("");
 }
 
+// ------------------------------------------------------------------ incident: time-to-alert + acknowledge
+const secs = v => (typeof v === "number" ? `${v.toFixed(1)} s` : "–");
+function channelWord() { return (S.alertChannel || window.ALERT_CHANNEL) === "email" ? "email" : "SMS"; }
+
+function renderIncident() {
+  const box = $("incident-box"), e = S.incident;
+  const fresh = e && (!e.endedAt || Date.now() + S.skewMs - new Date(e.endedAt).getTime() < 3600e3);
+  box.hidden = !fresh;
+  if (!fresh) return;
+  $("tta-screen").textContent = secs(e.screenS);
+  $("tta-alert-label").textContent = `Switch → ${channelWord()}`;
+  $("tta-alert").textContent = typeof e.alertS === "number" ? secs(e.alertS)
+    : e.notifiedAt ? "–" : (e.endedAt ? "not sent" : "sending…");
+  const ongoing = !e.endedAt;
+  if (e.ackBy) {
+    $("ack-text").textContent = `Acknowledged by ${e.ackBy} at ${clock(e.ackAt, false)}, ${Math.round(e.ackS ?? 0)} s after alert`;
+    $("ack-text").className = "ack-text done";
+  } else {
+    $("ack-text").textContent = ongoing ? "Not acknowledged yet" : `Ended without acknowledgement`;
+    $("ack-text").className = "ack-text";
+  }
+  $("ack-form").hidden = !!e.ackBy;
+  box.classList.toggle("ongoing", ongoing);
+}
+
+$("ack-name").value = (() => { try { return localStorage.getItem("gbOperator") || ""; } catch (e) { return ""; } })();
+$("ack-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const name = $("ack-name").value.trim() || "Operator";
+  try { localStorage.setItem("gbOperator", name); } catch (e) {}
+  try {
+    const r = await fetch("/api/live/ack", { method: "POST", headers: { "Content-Type": "application/json" },
+                                             body: JSON.stringify({ name }) });
+    const body = await r.json().catch(() => ({}));
+    if (r.ok) { S.incident = body; renderIncident(); upsertEvent(body); }
+    else $("ack-text").textContent = body.detail === "already_acknowledged" ? "Already acknowledged" : "No open incident";
+  } catch (e) { $("ack-text").textContent = "No connection, try again"; }
+});
+
+// ------------------------------------------------------------------ KPI strip (last 24 h)
+let kpiTimer = null;
+async function loadKpis() {
+  try {
+    const a = await getJSON("/api/live/analytics?hours=24");
+    const k = a.kpis;
+    $("k-inc").textContent = k.incidents;
+    $("k-min").textContent = k.overloadMinutes.toFixed(1);
+    $("k-alert").textContent = k.avgAlertS == null ? "–" : `${k.avgAlertS.toFixed(1)} s`;
+    $("k-up").textContent = k.uptimePct == null ? "–" : `${k.uptimePct.toFixed(1)} %`;
+  } catch (e) { /* keep the last numbers */ }
+}
+function scheduleKpis(delay = 1500) { clearTimeout(kpiTimer); kpiTimer = setTimeout(loadKpis, delay); }
+setInterval(loadKpis, 30000);
+
 function upsertEvent(e) {
+  if (e.kind === "incident" && (!S.incident || e.id >= S.incident.id)) { S.incident = e; renderIncident(); }
+  scheduleKpis();
   const i = S.events.findIndex(x => x.id === e.id);
   if (i >= 0) S.events[i] = e; else S.events.unshift(e);
   S.events.sort((a, b) => (b.ts > a.ts ? 1 : b.ts < a.ts ? -1 : b.id - a.id));
@@ -403,7 +469,9 @@ async function loadAll() {
   S.points = []; S.diPoints = [];
   hist.readings.filter(r => !r.late).forEach(addPoint);
   S.events = ev.events;
-  renderEvents(); renderStatus(); renderUpdated();
+  S.alertChannel = st.alertChannel;
+  try { S.incident = (await getJSON("/api/live/incident")).incident; } catch (e) { S.incident = null; }
+  renderEvents(); renderStatus(); renderUpdated(); renderIncident(); loadKpis();
 }
 
 let es = null, retry = 0, retryTimer = null;

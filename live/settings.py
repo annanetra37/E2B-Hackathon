@@ -30,6 +30,21 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+LEGACY_STATION_NAMES = {"digitech substation", "yerevan demo mini-substation"}
+STATION_NAME = "GreenTech Academy Substation"
+
+
+def _email_recipients() -> str:
+    v = _str("EMAIL_RECIPIENTS", "recent").lower()
+    return v if v in ("recent", "latest", "all") else ("latest" if v in ("last", "newest") else "recent")
+
+
+def _station_name() -> str:
+    """DEMO_STATION_NAME, except the demo's earlier names (still set in some Railway projects)."""
+    v = _str("DEMO_STATION_NAME", STATION_NAME)
+    return STATION_NAME if not v or v.lower() in LEGACY_STATION_NAMES else v
+
+
 def _alert_channel() -> str:
     """ALERT_CHANNEL, also accepted lowercase or with the common typo (Railway names are case-sensitive)."""
     for name in ("ALERT_CHANNEL", "alert_channel", "ALERT_CHANEL", "alert_chanel", "Alert_Channel"):
@@ -80,7 +95,7 @@ class Settings:
     enabled: bool = False
     source: str = "live"                       # live | simulator
     station_id: str = "YVN-DEMO-01"
-    station_name: str = "DigiTech Substation"
+    station_name: str = "GreenTech Academy Substation"
     lat: float = 40.1777
     lng: float = 44.5126
     tz: str = "Asia/Yerevan"
@@ -121,7 +136,11 @@ class Settings:
     email_from: str = "GridBox Alerts <onboarding@resend.dev>"
     email_reply_to: str = ""
     email_always_notify: list = field(default_factory=list)
-    email_recipients: str = "latest"           # latest: alerts go only to the most recent sign-up (all kept) | all
+    # recent (default): everyone who signed up in the last EMAIL_RECENT_MINUTES (e.g. the whole jury);
+    # if nobody did, the most recent sign-up | latest: only the most recent sign-up | all: every sign-up
+    # from the last SUBSCRIBER_TTL_HOURS. recent and latest keep every address (none deleted after 24 h).
+    email_recipients: str = "recent"
+    email_recent_minutes: float = 30
     resend_url: str = "https://api.resend.com/emails"
 
     sms_enabled: bool = True
@@ -169,7 +188,7 @@ class Settings:
             enabled=_bool("DEMO_ENABLED", False),
             source=_str("DEMO_SOURCE", "live").lower() or "live",
             station_id=_str("DEMO_STATION_ID", "YVN-DEMO-01"),
-            station_name=_str("DEMO_STATION_NAME", "DigiTech Substation"),
+            station_name=_station_name(),
             lat=_float("DEMO_LAT", 40.1777),
             lng=_float("DEMO_LNG", 44.5126),
             tz=_str("TZ", "Asia/Yerevan") or "Asia/Yerevan",
@@ -211,7 +230,8 @@ class Settings:
             email_from=_str("EMAIL_FROM", "GridBox Alerts <onboarding@resend.dev>") or "GridBox Alerts <onboarding@resend.dev>",
             email_reply_to=_str("EMAIL_REPLY_TO"),
             email_always_notify=[e.strip() for e in _str("EMAIL_ALWAYS_NOTIFY").split(",") if e.strip()],
-            email_recipients="all" if _str("EMAIL_RECIPIENTS", "latest").lower() == "all" else "latest",
+            email_recipients=_email_recipients(),
+            email_recent_minutes=max(1.0, _float("EMAIL_RECENT_MINUTES", 30)),
             sms_enabled=_bool("SMS_ENABLED", True),
             sms_provider=_str("SMS_PROVIDER", "console").lower(),
             twilio_account_sid=_str("TWILIO_ACCOUNT_SID"),

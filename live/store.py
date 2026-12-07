@@ -69,13 +69,21 @@ CREATE INDEX IF NOT EXISTS sms_log_phone_ts ON sms_log (phone_hash, ts);
 CREATE INDEX IF NOT EXISTS sms_log_ts ON sms_log (ts);
 """
 
-TS_COLS = {"ts", "received_at", "consent_at", "expires_at", "last_sms_at", "last_sent_at", "unsubscribed_at", "ended_at",
+TS_COLS = {"trigger_at", "detected_at", "notified_at", "ack_at", "ts", "received_at", "consent_at", "expires_at", "last_sms_at", "last_sent_at", "unsubscribed_at", "ended_at",
            "since", "outage_started", "updated_at"}
 
 # Columns and tables added after the first release (DI mode). Applied on start-up on both engines.
 EXTRA_COLUMNS = [("readings", "di", "SMALLINT", "INTEGER"),
                  ("events", "ended_at", "TIMESTAMPTZ", "TEXT"),
-                 ("events", "duration_s", "REAL", "REAL")]
+                 ("events", "duration_s", "REAL", "REAL"),
+                 # pitch features: incident kind, timing (switch -> screen -> alert) and acknowledgement
+                 ("events", "kind", "TEXT", "TEXT"),
+                 ("events", "trigger_at", "TIMESTAMPTZ", "TEXT"),
+                 ("events", "detected_at", "TIMESTAMPTZ", "TEXT"),
+                 ("events", "notified_at", "TIMESTAMPTZ", "TEXT"),
+                 ("events", "ack_by", "TEXT", "TEXT"),
+                 ("events", "ack_at", "TIMESTAMPTZ", "TEXT")]
+EVENT_COLS = "id, ts, from_state, to_state, peak_power_w, message, sms_sent, ended_at, duration_s, kind, trigger_at, detected_at, notified_at, ack_by, ack_at"
 EMAIL_TABLE = {   # ALERT_CHANNEL=email: visitors sign up with an address instead of a phone number
     "postgres": "CREATE TABLE IF NOT EXISTS email_subscribers (id BIGSERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL,"
                 " lang TEXT DEFAULT 'en', consent_at TIMESTAMPTZ NOT NULL, expires_at TIMESTAMPTZ NOT NULL,"
@@ -236,11 +244,40 @@ class Store:
 
     # ------------------------------------------------------------------ events
     def insert_event(self, station_id: str, ts: datetime, from_state: str, to_state: str,
-                     message: str, peak: float | None = None) -> int:
+                     message: str, peak: float | None = None, *, kind: str | None = None,
+                     trigger_at: datetime | None = None, detected_at: datetime | None = None) -> int:
+        """kind: incident (alarm starts) | cleared (alarm ends) | display (data back / grey / first state) | nodata.
+        trigger_at = when the input really changed, detected_at = when the alarm reached the screens."""
         row = self.execute(
-            "INSERT INTO events (station_id, ts, from_state, to_state, peak_power_w, message, sms_sent)"
-            " VALUES (?,?,?,?,?,?,0) RETURNING id", (station_id, ts, from_state, to_state, peak, message), fetch="one")
+            "INSERT INTO events (station_id, ts, from_state, to_state, peak_power_w, message, sms_sent, kind,"
+            " trigger_at, detected_at) VALUES (?,?,?,?,?,?,0,?,?,?) RETURNING id",
+            (station_id, ts, from_state, to_state, peak, message, kind, trigger_at, detected_at), fetch="one")
         return int(row["id"])
+
+    def set_notified(self, event_id: int, at: datetime) -> None:
+        self.execute("UPDATE events SET notified_at=? WHERE id=? AND notified_at IS NULL", (at, event_id))
+
+    def ack_event(self, event_id: int, name: str, at: datetime) -> bool:
+        return self.execute("UPDATE events SET ack_by=?, ack_at=? WHERE id=? AND ack_at IS NULL",
+                            (name, at, event_id)) > 0
+
+    def latest_incident(self, station_id: str) -> dict | None:
+        return self.execute(f"SELECT {EVENT_COLS} FROM events WHERE station_id=? AND kind=?"
+                            " ORDER BY ts DESC, id DESC LIMIT 1", (station_id, "incident"), fetch="one")
+
+    def events_between(self, station_id: str, start: datetime, end: datetime) -> list[dict]:
+        return self.execute(f"SELECT {EVENT_COLS} FROM events WHERE station_id=? AND ts>=? AND ts<=?"
+                            " ORDER BY ts, id", (station_id, start, end), fetch="all")
+
+    def last_event_before(self, station_id: str, t: datetime) -> dict | None:
+        return self.execute(f"SELECT {EVENT_COLS} FROM events WHERE station_id=? AND ts<?"
+                            " ORDER BY ts DESC, id DESC LIMIT 1", (station_id, t), fetch="one")
+
+    def incidents_between(self, station_id: str, start: datetime, end: datetime) -> list[dict]:
+        """Incidents that overlap [start, end] (started before the end, ended after the start or still open)."""
+        return self.execute(f"SELECT {EVENT_COLS} FROM events WHERE station_id=? AND kind=? AND ts<=?"
+                            " AND (ended_at IS NULL OR ended_at>=?) ORDER BY ts, id",
+                            (station_id, "incident", end, start), fetch="all")
 
     def update_event(self, event_id: int, *, peak: float | None = None, sms_sent: int | None = None) -> None:
         if peak is not None:
@@ -250,11 +287,11 @@ class Store:
 
     def events(self, station_id: str, limit: int = 10) -> list[dict]:
         return self.execute(
-            "SELECT id, ts, from_state, to_state, peak_power_w, message, sms_sent, ended_at, duration_s FROM events"
+            "SELECT id, ts, from_state, to_state, peak_power_w, message, sms_sent, ended_at, duration_s, kind, trigger_at, detected_at, notified_at, ack_by, ack_at FROM events"
             " WHERE station_id=? ORDER BY ts DESC, id DESC LIMIT ?", (station_id, limit), fetch="all")
 
     def get_event(self, event_id: int) -> dict | None:
-        return self.execute("SELECT id, ts, from_state, to_state, peak_power_w, message, sms_sent, ended_at, duration_s FROM events"
+        return self.execute("SELECT id, ts, from_state, to_state, peak_power_w, message, sms_sent, ended_at, duration_s, kind, trigger_at, detected_at, notified_at, ack_by, ack_at FROM events"
                             " WHERE id=?", (event_id,), fetch="one")
 
     def end_event(self, event_id: int, ended_at: datetime, duration_s: float | None) -> None:
@@ -347,10 +384,22 @@ class Store:
         return self.execute("SELECT * FROM email_subscribers WHERE unsubscribed_at IS NULL AND expires_at > ?",
                             (utcnow(),), fetch="all")
 
+    def subscriber_address(self, subscriber_id: int, channel: str) -> str | None:
+        if channel == "email":
+            row = self.execute("SELECT email AS a FROM email_subscribers WHERE id=?", (subscriber_id,), fetch="one")
+        else:
+            row = self.execute("SELECT phone_e164 AS a FROM demo_subscribers WHERE id=?", (subscriber_id,), fetch="one")
+        return row["a"] if row else None
+
     def latest_email_subscriber(self) -> dict | None:
         """The most recent sign-up (signing up again with an old address makes it the latest)."""
         return self.execute("SELECT * FROM email_subscribers ORDER BY consent_at DESC, id DESC LIMIT 1",
                             fetch="one")
+
+    def recent_email_subscribers(self, since) -> list[dict]:
+        """Still-subscribed addresses that signed up (or signed up again) at or after `since`."""
+        return self.execute("SELECT * FROM email_subscribers WHERE unsubscribed_at IS NULL AND consent_at >= ?"
+                            " ORDER BY consent_at, id", (since,), fetch="all")
 
     def subscribed_email_rows(self) -> list[dict]:
         """Every stored address that has not unsubscribed (any age)."""

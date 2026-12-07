@@ -17,6 +17,7 @@
   <a href="/">All substations</a>
   <a href="/demo/sim" aria-current="page">Simulator</a>
   <a href="/live">Live <span class="live-badge">LIVE</span></a>
+  <a href="/analytics">Analytics</a>
   <a href="/demo/join" class="nav-cta" data-alert-label="nav">Get SMS alerts</a>
 </nav>
 <div class="admin-wrap">
@@ -63,6 +64,10 @@
 
     <section class="card" style="margin-top:14px">
       <h2>What happened</h2>
+      <div class="sim-ack" id="sim-ack" hidden>
+        <button class="btn big ack-btn" id="sim-ack-btn" type="button">I'm on it (acknowledge)</button>
+      </div>
+      <p class="ack-text done" id="sim-ack-done" hidden></p>
       <ol class="log sim-events" id="events"><li>Nothing yet.</li></ol>
       <p class="hint"><span data-alert-label="simhint">Want the SMS on this phone?</span> <a href="/demo/join">Sign up here</a>. Thresholds and source: <a href="/demo/admin">admin page</a>.</p>
       <p class="hint" id="src-line"></p>
@@ -194,7 +199,28 @@ function renderEvents() {
     return `<li><b>${t}</b> ${esc(e.message || e.toState)}${sms}</li>`;
   }).join("") : "<li>Nothing yet.</li>";
 }
+async function refreshAck() {
+  try {
+    const inc = (await getJSON("/api/live/incident")).incident;
+    const open = inc && !inc.endedAt && !inc.ackBy;
+    $("sim-ack").hidden = !open;
+    $("sim-ack-done").hidden = !(inc && inc.ackBy && !inc.endedAt);
+    if (inc && inc.ackBy) $("sim-ack-done").textContent = `Acknowledged by ${inc.ackBy} at ${clock(inc.ackAt, false)}, ${Math.round(inc.ackS ?? 0)} s after alert`;
+  } catch (e) {}
+}
+$("sim-ack-btn").addEventListener("click", async () => {
+  let name = "";
+  try { name = localStorage.getItem("gbOperator") || ""; } catch (e) {}
+  name = (prompt("Your name (shown in the event feed):", name) || "").trim();
+  if (!name) return;
+  try { localStorage.setItem("gbOperator", name); } catch (e) {}
+  const r = await fetch("/api/live/ack", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+  toast(r.ok ? "Acknowledged" : "No open incident");
+  refreshAck();
+});
+
 function upsertEvent(e) {
+  refreshAck();
   const i = events.findIndex(x => x.id === e.id);
   if (i >= 0) events[i] = e; else events.unshift(e);
   renderEvents();
@@ -212,7 +238,7 @@ async function startLive() {
     }
     renderStatus(st.status);
     if (st.lastReading) renderReading(st.lastReading);
-    events.splice(0, events.length, ...ev.events); renderEvents();
+    events.splice(0, events.length, ...ev.events); renderEvents(); refreshAck();
   } catch (e) { /* SSE fills it */ }
   if (es) es.close();
   es = new EventSource("/api/live/stream");

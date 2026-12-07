@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Live · DigiTech Substation</title>
+<title>Live · GreenTech Academy Substation</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23cf3328'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,6 +17,7 @@
   <a href="/">All substations</a>
   <a href="/demo/sim">Simulator</a>
   <a href="/live" aria-current="page">Live <span class="live-badge">LIVE</span></a>
+  <a href="/analytics">Analytics</a>
   <a href="/demo/join" class="nav-cta" data-alert-label="nav">Get SMS alerts</a>
 </nav>
 <div class="live-layout">
@@ -55,6 +56,19 @@
     <div class="status-banner st-offline" id="banner" aria-live="polite">
       <span class="dot"></span><span class="banner-text" id="banner-text">Waiting for data</span>
     </div>
+    <section class="incident-box" id="incident-box" hidden aria-live="polite">
+      <div class="tta">
+        <span class="tta-item"><span class="tta-label">Switch → screen</span><b id="tta-screen">–</b></span>
+        <span class="tta-item"><span class="tta-label" id="tta-alert-label">Switch → email</span><b id="tta-alert">–</b></span>
+      </div>
+      <div class="ack-row">
+        <form class="ack-form" id="ack-form" hidden>
+          <input id="ack-name" type="text" maxlength="40" placeholder="Your name" aria-label="Your name" autocomplete="name">
+          <button class="btn ack-btn" type="submit">I'm on it</button>
+        </form>
+        <p class="ack-text" id="ack-text"></p>
+      </div>
+    </section>
     <section class="di-box" id="di-box" hidden aria-live="polite">
       <div class="tile big di-tile">
         <span class="tile-label" id="di-label">Electricity · Էլեկտրաէներգիա</span>
@@ -72,6 +86,12 @@
       <div class="tile"><span class="tile-label">Frequency</span><span class="tile-val"><span id="t-freq">–</span><span class="u">Hz</span></span></div>
     </div>
     <p class="updated" id="updated">No data yet</p>
+    <a class="kpi-strip" id="kpis" href="/analytics" title="Open the analytics page">
+      <span class="kpi"><b id="k-inc">–</b><span>incidents · 24 h</span></span>
+      <span class="kpi"><b id="k-min">–</b><span>alarm minutes</span></span>
+      <span class="kpi"><b id="k-alert">–</b><span>avg time to alert</span></span>
+      <span class="kpi"><b id="k-up">–</b><span>uptime</span></span>
+    </a>
     <a class="btn wide join-btn" href="/demo/join" data-alert-label="button">Get the SMS alert on your phone · Ստացեք SMS ահազանգ</a>
     <section class="chart-box" id="di-chart-box" hidden>
       <h2 id="di-chart-title">Electricity, last 10 minutes</h2>

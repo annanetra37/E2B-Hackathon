@@ -26,11 +26,12 @@ from collections import defaultdict, deque
 from html import escape
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from .notifier import mask_address, normalize_email, normalize_phone
+from .parser import iso as iso_ts
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 PING_EVERY_S = 15
@@ -75,6 +76,10 @@ class ThresholdsIn(BaseModel):
     diOnHoldS: float | None = None
 
 
+class AckIn(BaseModel):
+    name: str = ""
+
+
 class TestSmsIn(BaseModel):
     phone: str = ""
     email: str = ""
@@ -106,10 +111,44 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "?"
 
 
+def _window(s, hours: float | None, from_: str | None, to: str | None):
+    """Analytics window: last `hours`, or from/to as local times ("2026-12-07T09:00") in the station's TZ."""
+    from datetime import datetime as _dt, timedelta, timezone as _tz
+    now = _dt.now(_tz.utc)
+
+    def local(v):
+        try:
+            d = _dt.fromisoformat(v)
+        except (TypeError, ValueError):
+            raise HTTPException(400, f"bad time: {v!r} (use 2026-12-07T09:00)")
+        return (d if d.tzinfo else d.replace(tzinfo=s.s.zone)).astimezone(_tz.utc)
+
+    if from_:
+        start, end = local(from_), (local(to) if to else now)
+    else:
+        h = max(0.05, min(24 * 90, float(hours or 24)))
+        start, end = now - timedelta(hours=h), now
+    if end <= start:
+        raise HTTPException(400, "the end must be after the start")
+    return start, min(end, now)
+
+
+def _jsonable(o):
+    from datetime import datetime as _dt
+    if isinstance(o, _dt):
+        return iso_ts(o)
+    if isinstance(o, dict):
+        return {k: _jsonable(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_jsonable(v) for v in o]
+    return o
+
+
 def build_router(get_service) -> APIRouter:
     """get_service() returns the running LiveService, or None when DEMO_ENABLED=false."""
     r = APIRouter()
     subscribe_limit = RateLimiter(5, 60)
+    ack_limit = RateLimiter(10, 60)
 
     def svc():
         s = get_service()
@@ -138,6 +177,11 @@ def build_router(get_service) -> APIRouter:
     def join_page():
         svc()
         return FileResponse(STATIC / "join.html")
+
+    @r.get("/analytics", include_in_schema=False)
+    def analytics_page():
+        svc()
+        return FileResponse(STATIC / "analytics.html")
 
     @r.get("/demo/sim", include_in_schema=False)
     def sim_page():
@@ -175,6 +219,63 @@ def build_router(get_service) -> APIRouter:
     @r.get("/api/live/events")
     async def events(limit: int = 10):
         return {"events": await svc().events(limit)}
+
+    @r.post("/api/live/ack")
+    async def ack(body: AckIn, request: Request):
+        """Operator: "I'm on it" for the latest incident (public, like the Live tab; rate limited)."""
+        s = svc()
+        if not ack_limit.allow(client_ip(request)):
+            raise HTTPException(429, "too_many_requests")
+        try:
+            return await s.ack(body.name)
+        except LookupError as e:
+            raise HTTPException(409, str(e))
+
+    @r.get("/api/live/incident")
+    async def latest_incident():
+        return {"incident": await svc().latest_incident()}
+
+    @r.get("/api/live/analytics")
+    async def analytics_api(hours: float | None = None, from_: str | None = Query(None, alias="from"),
+                            to: str | None = None):
+        s = svc()
+        start, end = _window(s, hours, from_, to)
+        res = await s.analytics(start, end)
+        return _jsonable({**res, "station": s.station(), "timeZone": s.s.tz, "signal": "di" if s.di else "power",
+                          "diAlarm": s.s.di_alarm})
+
+    @r.get("/api/live/report.csv", include_in_schema=False)
+    async def report_csv(hours: float | None = None, from_: str | None = Query(None, alias="from"),
+                         to: str | None = None):
+        import csv
+        import io
+        s = svc()
+        start, end = _window(s, hours, from_, to)
+        res = await s.analytics(start, end)
+        z = s.s.zone
+
+        def loc(d):
+            return d.astimezone(z).strftime("%Y-%m-%d %H:%M:%S") if d else ""
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow([f"{s.s.station_name} - incident report", f"{loc(start)} to {loc(end)} ({s.s.tz})"])
+        k = res["kpis"]
+        w.writerow(["Incidents", k["incidents"], "Alarm minutes", k["overloadMinutes"], "Uptime %", k["uptimePct"],
+                    "Data availability %", k["dataAvailabilityPct"], "Avg time to alert (s)", k["avgAlertS"],
+                    "Avg time to acknowledge (s)", k["avgAckS"]])
+        w.writerow([])
+        w.writerow(["Incident", "Start", "End", "Duration", "Duration (s)", "Ongoing", "Switch to screen (s)",
+                    "Switch to alert sent (s)", "Notified", "Recipients", "Acknowledged by", "Acknowledged at",
+                    "Time to acknowledge (s)", "Event"])
+        from .advice import duration as fmt_dur
+        for i in res["incidents"]:
+            w.writerow([i["id"], loc(i["start"]), loc(i["end"]), fmt_dur(i["durationS"]), i["durationS"],
+                        "yes" if i["ongoing"] else "no", i["screenS"], i["alertS"], i["notified"],
+                        "; ".join(i.get("recipients") or []), i["ackBy"] or "", loc(i["ackAt"]), i["ackS"],
+                        i["message"]])
+        name = f"incidents_{s.s.station_id}_{start.astimezone(z):%Y%m%d-%H%M}_{end.astimezone(z):%Y%m%d-%H%M}.csv"
+        return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @r.get("/api/live/diag")
     async def diag():

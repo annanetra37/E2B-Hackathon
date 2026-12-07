@@ -19,11 +19,11 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 
-from . import advice, alarm, alarm_di
+from . import advice, alarm, alarm_di, analytics
 from .alarm import AlarmEngine, Transition
 from .alarm_di import DiAlarmEngine, DiTransition
 from .mqtt_client import MqttIngestor
-from .notifier import Notifier, mask_address, mask_phone, normalize_email, normalize_phone
+from .notifier import Notifier, mask_address, mask_phone, normalize_email, normalize_phone, phone_hash
 from .parser import iso, parse, parse_di, parse_status, parse_ts
 from .settings import Settings
 from .simulator import MeterSimulator
@@ -45,11 +45,14 @@ def _dt(epoch: float) -> datetime:
 
 def event_out(e: dict) -> dict:
     ts = e["ts"]
-    ended = e.get("ended_at")
-    return {"id": e["id"], "ts": iso(ts) if isinstance(ts, datetime) else ts, "fromState": e["from_state"],
+    def t(v):
+        return iso(v) if isinstance(v, datetime) else v
+    return {"id": e["id"], "ts": t(ts), "fromState": e["from_state"],
             "toState": e["to_state"], "peakW": e["peak_power_w"], "message": e["message"],
-            "smsSent": e["sms_sent"] or 0, "endedAt": iso(ended) if isinstance(ended, datetime) else ended,
-            "durationS": e.get("duration_s")}
+            "smsSent": e["sms_sent"] or 0, "endedAt": t(e.get("ended_at")), "durationS": e.get("duration_s"),
+            "kind": e.get("kind"), "triggerAt": t(e.get("trigger_at")), "detectedAt": t(e.get("detected_at")),
+            "notifiedAt": t(e.get("notified_at")), "ackBy": e.get("ack_by"), "ackAt": t(e.get("ack_at")),
+            **(analytics.timing(e) if e.get("kind") == "incident" else {})}
 
 
 def reading_out(row: dict) -> dict:
@@ -356,7 +359,7 @@ class LiveService:
         last_retention = 0.0
         while True:
             try:
-                keep = self.channel == "email" and self.s.email_recipients == "latest"
+                keep = self.channel == "email" and self.s.email_recipients in ("latest", "recent")
                 n = await asyncio.to_thread(self.store.delete_expired_subscribers, keep)
                 if n:
                     log.info("deleted %d expired/unsubscribed phone numbers", n)
@@ -392,17 +395,24 @@ class LiveService:
             ep = tr.episode
             msg = (f"Back to normal after {advice.duration((tr.dropped_ts or tr.ts) - ep.started_ts)}"
                    f" (peak {ep.peak_w:,.0f} W, {ep.extra_wh:,.0f} Wh extra)")
+        kind = "incident" if tr.entered_red else "cleared" if tr.left_red else "display"
         eid = await asyncio.to_thread(self.store.insert_event, self.s.station_id, ts, tr.from_state,
                                       tr.to_state, msg, tr.peak_w if tr.left_red else
-                                      (tr.power_w if tr.entered_red else None))
+                                      (tr.power_w if tr.entered_red else None), kind=kind,
+                                      trigger_at=_dt(tr.started_ts) if tr.entered_red and tr.started_ts else None,
+                                      detected_at=datetime.now(timezone.utc) if tr.entered_red else None)
         log.info("status %s -> %s (%s)", tr.from_state, tr.to_state, msg)
         if tr.entered_red:
             self.red_event_id = eid
             self.alert_tasks[eid] = asyncio.create_task(self._alert(eid, tr.power_w or 0, ts, tr.usual_w, tr.sms_text))
         if tr.left_red:
             red_eid, self.red_event_id = self.red_event_id, None
-            if red_eid is not None and tr.peak_w is not None:
-                await asyncio.to_thread(self.store.update_event, red_eid, peak=tr.peak_w)
+            if red_eid is not None:
+                if tr.peak_w is not None:
+                    await asyncio.to_thread(self.store.update_event, red_eid, peak=tr.peak_w)
+                ended = tr.dropped_ts or tr.ts
+                dur = (ended - tr.episode.started_ts) if tr.episode is not None else None
+                await asyncio.to_thread(self.store.end_event, red_eid, _dt(ended), dur)
                 await self._push_event(red_eid)
             send = tr.sms_text and (tr.to_state == alarm.GREY or self.s.sms_on_recovery)
             if send and tr.from_state == alarm.RED and tr.reason != "Reset by operator":
@@ -425,8 +435,11 @@ class LiveService:
             msg = "Normal" if overload and tr.reason == "Supplying electricity" else tr.reason
             if tr.to_state == alarm_di.GREY or tr.reason == "Data is back":
                 ts = _dt(tr.ts)              # when data stopped / came back, not when the supply last changed
+        kind = {"outage": "incident", "restored": "cleared", "nodata": "nodata"}.get(tr.kind, "display")
         eid = await asyncio.to_thread(self.store.insert_event, self.s.station_id, ts, tr.from_state,
-                                      tr.to_state, msg, None)
+                                      tr.to_state, msg, None, kind=kind,
+                                      trigger_at=ts if kind == "incident" else None,
+                                      detected_at=datetime.now(timezone.utc) if kind == "incident" else None)
         log.info("DI %s: %s -> %s (%s)", tr.kind, tr.from_state, tr.to_state, msg)
         if tr.kind == "outage":
             self.red_event_id = eid
@@ -444,6 +457,9 @@ class LiveService:
         elif tr.kind == "nodata" and tr.sms_text:
             asyncio.create_task(self._no_data_sms(eid, tr.sms_text))
         elif tr.reason == "Reset by operator":
+            if self.red_event_id is not None:            # close the open incident
+                await asyncio.to_thread(self.store.end_event, self.red_event_id, ts, None)
+                await self._push_event(self.red_event_id)
             self.red_event_id = None
         await self._save_di_state()
         await self._push_event(eid)
@@ -503,6 +519,8 @@ class LiveService:
                      text=None, preview_kind: str = "alert") -> None:
         try:
             n = await self.notifier.alert(power, eid, ts, usual, text)
+            if n:
+                await asyncio.to_thread(self.store.set_notified, eid, datetime.now(timezone.utc))
             self._preview(preview_kind, text or self.notifier.alert_text(power, ts, usual))
             await asyncio.to_thread(self.store.update_event, eid, sms_sent=n)
             await self._push_event(eid)
@@ -570,12 +588,15 @@ class LiveService:
     async def diag(self) -> dict:
         now = time.time()
         try:
-            if self.channel == "email" and self.s.email_recipients == "latest":
-                latest = await asyncio.to_thread(self.store.latest_email_subscriber)
-                subs = 1 if latest and latest.get("unsubscribed_at") is None else 0
+            if self.notifier and self.channel == "email" and self.s.email_recipients in ("latest", "recent"):
+                current = await self.notifier.current_email_recipients()
+                subs = len(current)
                 stored = await asyncio.to_thread(self.store.count_email_subscribers)
-                self._email_diag = {"recipients": "latest", "storedAddresses": stored,
-                                    "currentRecipient": mask_address(latest["email"]) if subs else None}
+                self._email_diag = {"recipients": self.s.email_recipients, "storedAddresses": stored,
+                                    "currentRecipients": [mask_address(r["email"]) for r in current],
+                                    "currentRecipient": mask_address(current[-1]["email"]) if current else None}
+                if self.s.email_recipients == "recent":
+                    self._email_diag["recentMinutes"] = self.s.email_recent_minutes
             else:
                 subs = await asyncio.to_thread(self.store.count_active_email_subscribers if self.channel == "email"
                                                else self.store.count_active_subscribers)
@@ -692,6 +713,56 @@ class LiveService:
         if self.last_reading_at is None or time.time() - self.last_reading_at > self.s.stale_after_s:
             self.engine.last_received = time.time()   # give the data a fresh stale window after a reset
         self._queue_transition(tr)
+
+    # ================================================================== acknowledge + analytics
+    async def ack(self, name: str) -> dict:
+        """Operator taps "I'm on it": acknowledge the latest incident (ongoing, or ended in the last hour)."""
+        name = " ".join((name or "").split())[:40] or "Operator"
+        e = await asyncio.to_thread(self.store.latest_incident, self.s.station_id)
+        if not e:
+            raise LookupError("no_incident")
+        if e.get("ack_at"):
+            raise LookupError("already_acknowledged")
+        now = datetime.now(timezone.utc)
+        if e.get("ended_at") and (now - e["ended_at"]).total_seconds() > 3600:
+            raise LookupError("no_incident")
+        await asyncio.to_thread(self.store.ack_event, e["id"], name, now)
+        self.audit("ack", f"{name} acknowledged incident {e['id']}")
+        e = await asyncio.to_thread(self.store.get_event, e["id"])
+        out = event_out(e)
+        self.broadcast("event", out)
+        return out
+
+    async def latest_incident(self) -> dict | None:
+        e = await asyncio.to_thread(self.store.latest_incident, self.s.station_id)
+        return event_out(e) if e else None
+
+    async def analytics(self, start: datetime, end: datetime) -> dict:
+        await self._flush()
+        sid = self.s.station_id
+        events = await asyncio.to_thread(self.store.events_between, sid, start, end)
+        before = await asyncio.to_thread(self.store.last_event_before, sid, start)
+        incidents = await asyncio.to_thread(self.store.incidents_between, sid, start, end)
+        res = analytics.compute(events=events, before=before, incidents=incidents, start=start, end=end)
+        for r in res["incidents"]:
+            r["recipients"] = await self._recipients(r["id"])
+        return res
+
+    async def _recipients(self, event_id: int) -> list[str]:
+        """Who got the alert for an incident, masked (a•••@x.am / +374 •• ••• 456)."""
+        rows = await asyncio.to_thread(self.store.sms_recipients, event_id)
+        if not rows:
+            return []
+        out = []
+        team = {phone_hash(a): a for a in self.notifier._team()}
+        for r in rows:
+            addr = None
+            if r["subscriber_id"] is not None:
+                addr = await asyncio.to_thread(self.store.subscriber_address, r["subscriber_id"], self.channel)
+            elif r["phone_hash"] in team:
+                addr = team[r["phone_hash"]]
+            out.append(mask_address(addr) if addr else "(deleted sign-up)")
+        return out
 
     # ================================================================== subscribers
     @property
