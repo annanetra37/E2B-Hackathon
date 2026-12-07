@@ -1,8 +1,9 @@
-// Small helpers shared by both pages.
-const STATUS_WORD = {
+// Small helpers shared by every page.
+const STATUS_WORD_EN = {
   ok: "Working", warning: "Warning", fault: "Not working",
   offline: "No data", unmonitored: "Not monitored",
 };
+const STATUS_WORD = new Proxy(STATUS_WORD_EN, { get: (o, k) => (window.t && o[k] ? window.t(o[k]) : o[k]) });
 const SEVERITY = { fault: 3, offline: 3, warning: 2, ok: 1, unmonitored: 0 };
 
 async function getJSON(url) {
@@ -40,20 +41,22 @@ function eventItem(e, withSubstation) {
     <span class="ev-text"><span class="mark"></span>${where}${esc(e.label)}: ${esc(e.message)}</span></li>`;
 }
 
-// Alert channel (ALERT_CHANNEL on the server): label the sign-up links "Get SMS alerts" or "Get email alerts".
+// Alert channel (ALERT_CHANNEL on the server): label the sign-up links "Get SMS alerts" or "Get email alerts",
+// in the language picked with the EN / ՀՅ switch (i18n.js).
 const ALERT_LABELS = {
-  sms: { nav: "Get SMS alerts", qr: "Scan to get the SMS alert", button: "Get the SMS alert on your phone · Ստացեք SMS ահազանգ",
+  sms: { nav: "Get SMS alerts", qr: "Scan to get the SMS alert", button: "Get the SMS alert on your phone",
          simhint: "Want the SMS on this phone?", test: "Send test SMS" },
-  email: { nav: "Get email alerts", qr: "Scan to get email alerts", button: "Get email alerts · Ստացեք ահազանգ էլ. փոստով",
+  email: { nav: "Get email alerts", qr: "Scan to get email alerts", button: "Get email alerts",
            simhint: "Want the alert emails?", test: "Send test email" },
 };
+const tr = (s, v) => (window.t ? window.t(s, v) : s);
 function applyAlertChannel(channel, tz) {
   if (tz) window.APP_TZ = tz;
   const c = channel === "email" ? "email" : "sms";
   window.ALERT_CHANNEL = c;
   document.querySelectorAll("[data-alert-label]").forEach(el => {
-    const t = ALERT_LABELS[c][el.dataset.alertLabel];
-    if (t) el.textContent = t;
+    const text = ALERT_LABELS[c][el.dataset.alertLabel];
+    if (text) el.textContent = tr(text);
   });
   const tp = document.getElementById("test-phone");
   if (tp && c === "email" && tp.type !== "email") {

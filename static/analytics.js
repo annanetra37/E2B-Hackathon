@@ -44,28 +44,33 @@ async function load() {
     b.setAttribute("aria-pressed", String(!current.from && Number(b.dataset.hours) === current.hours)));
   let a;
   try { a = await getJSON(`/api/live/analytics?${query()}`); }
-  catch (e) { $("an-range").textContent = "Could not load analytics. Is the live demo enabled?"; return; }
+  catch (e) { $("an-range").textContent = t("Could not load analytics. Is the live demo enabled?"); return; }
   if (a.timeZone) window.APP_TZ = a.timeZone;
+  last = a;
   render(a);
 }
+
+let last = null;
+window.addEventListener("langchange", () => { if (last) render(last); });
 
 function render(a) {
   const k = a.kpis;
   const word = (window.ALERT_CHANNEL || "sms") === "email" ? "email" : "SMS";
   $("an-station").textContent = a.station.name;
-  document.title = `Analytics · ${a.station.name}`;
+  document.title = `${t("Analytics")} · ${a.station.name}`;
   $("an-range").textContent = `${stamp(a.from)} → ${stamp(a.to)} (${window.APP_TZ})`;
-  $("tz-note").textContent = `Times in ${window.APP_TZ}`;
+  $("tz-note").textContent = t("Times in {tz}", { tz: window.APP_TZ });
   if (!$("from").value) { $("from").value = localInput(new Date(a.from)); $("to").value = localInput(new Date(a.to)); }
 
   $("k-inc").textContent = k.incidents;
-  $("k-ack").textContent = a.incidents.length ? `${k.acknowledged} of ${a.incidents.length} acknowledged` : "none in this window";
+  $("k-ack").textContent = a.incidents.length ? t("{a} of {n} acknowledged", { a: k.acknowledged, n: a.incidents.length }) : t("none in this window");
   $("k-min").textContent = k.overloadMinutes.toFixed(1);
   $("k-up").textContent = fmtPct(k.uptimePct);
   $("k-data").textContent = fmtPct(k.dataAvailabilityPct);
   $("k-screen").textContent = fmtS(k.avgScreenS);
-  $("k-alert-label").textContent = `Switch → ${word} sent`;
-  $("th-alert").textContent = `Switch → ${word}`;
+  $("k-alert-label").textContent = t(`Switch → ${word} sent`);
+  $("th-alert").textContent = t(`Switch → ${word}`);
+  document.querySelectorAll(".help-alert").forEach(el => { el.textContent = t(`Switch → ${word}`); });
   $("k-alert").textContent = fmtS(k.avgAlertS);
   $("k-ackt").textContent = fmtS(k.avgAckS);
 
@@ -74,7 +79,7 @@ function render(a) {
   const cls = { green: "ok", amber: "warn", red: "bad", grey: "grey", none: "none" };
   $("timeline").innerHTML = a.segments.map(s => {
     const w = (new Date(s.to) - new Date(s.from)) / span * 100;
-    const label = { green: "Normal", amber: "High load", red: "Overload", grey: "No data", none: "Before monitoring" }[s.state] || s.state;
+    const label = t({ green: "Normal", amber: "High load", red: "Overload", grey: "No data", none: "Before monitoring" }[s.state] || s.state);
     return `<span class="tl-seg tl-${cls[s.state] || "grey"}" style="width:${w.toFixed(3)}%"
       title="${label}: ${stamp(s.from)} → ${stamp(s.to)} (${fmtDur((new Date(s.to) - new Date(s.from)) / 1000)})"></span>`;
   }).join("");
@@ -86,14 +91,14 @@ function render(a) {
     <tr class="${i.ongoing ? "ongoing" : ""}">
       <td>${i.id}</td>
       <td>${stamp(i.start)}</td>
-      <td>${i.ongoing ? '<span class="pill st-fault">ongoing</span>' : stamp(i.end)}</td>
+      <td>${i.ongoing ? `<span class="pill st-fault">${esc(t("ongoing"))}</span>` : stamp(i.end)}</td>
       <td>${fmtDur(i.durationS)}</td>
       <td>${fmtS(i.screenS)}</td>
       <td>${fmtS(i.alertS)}</td>
       <td>${i.notified}${i.recipients && i.recipients.length ? `<br><small>${i.recipients.map(esc).join(", ")}</small>` : ""}</td>
-      <td>${i.ackBy ? `${esc(i.ackBy)}<br><small>${stamp(i.ackAt, false)} · ${fmtS(i.ackS)} after alarm</small>` : '<span class="hint">–</span>'}</td>
-    </tr>`).join("") : `<tr><td colspan="8" class="hint">No incidents in this window.</td></tr>`;
-  $("an-foot").textContent = `Generated ${stamp(new Date().toISOString())} · ${a.signal === "di" ? (a.diAlarm === "overload" ? "On/off input: light on = overload" : "On/off input: off = outage") : "Energy meter"}`;
+      <td>${i.ackBy ? `${esc(i.ackBy)}<br><small>${stamp(i.ackAt, false)} · ${esc(t("{s} after alarm", { s: fmtS(i.ackS) }))}</small>` : '<span class="hint">–</span>'}</td>
+    </tr>`).join("") : `<tr><td colspan="8" class="hint">${esc(t("No incidents in this window."))}</td></tr>`;
+  $("an-foot").textContent = `${t("Generated {time}", { time: stamp(new Date().toISOString()) })} · ${t(a.signal === "di" ? (a.diAlarm === "overload" ? "On/off input: light on = overload" : "On/off input: off = outage") : "Energy meter")}`;
 }
 
 document.querySelectorAll("[data-hours]").forEach(b => b.addEventListener("click", () => {

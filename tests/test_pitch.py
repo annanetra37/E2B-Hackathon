@@ -135,3 +135,18 @@ def test_legacy_station_name_is_replaced(monkeypatch):
     assert Settings.from_env().station_name == "GreenTech Academy Substation"
     monkeypatch.setenv("DEMO_STATION_NAME", "Another Site")
     assert Settings.from_env().station_name == "Another Site"
+
+
+def test_every_red_stretch_counts_even_rows_without_kind():
+    """Rows written before the incident columns existed (kind NULL) still count: red on the bar = incident."""
+    before = {"id": 1, "ts": at(-10), "from_state": "green", "to_state": "red", "kind": None, "message": "old", "sms_sent": 2}
+    events = [{"id": 2, "ts": at(30), "from_state": "red", "to_state": "grey", "kind": None, "message": "x", "sms_sent": 0},
+              {"id": 3, "ts": at(40), "from_state": "grey", "to_state": "green", "kind": None, "message": "x", "sms_sent": 0},
+              {"id": 4, "ts": at(50), "from_state": "green", "to_state": "red", "kind": None, "message": "x", "sms_sent": 0}]
+    res = compute(events=events, before=before, start=at(0), end=at(60), now=at(60))
+    k = res["kpis"]
+    assert k["overloadMinutes"] == 40.0                                  # 0..30 and 50..60
+    assert k["incidents"] == 1                                           # the one that started at 50
+    assert [(r["id"], r["ongoing"], r["durationS"]) for r in res["incidents"]] == [(1, False, 40 * 60), (4, True, 600)]
+    assert res["incidents"][0]["notified"] == 2
+    assert k["overloadMinutes"] * 60 == k["secondsByState"]["red"]       # KPIs match the timeline
