@@ -8,10 +8,10 @@ const IDLE_W = 1;   // below this nothing is switched on
 // What is plugged in, in plain words (the LED is the normal case, a heavy appliance is not)
 function loadText(p) {
   if (typeof p !== "number") return "";
-  if (S.status === "red") return "Unusual: something extra is drawing power";
-  if (S.status === "amber") return "High load";
-  if (p < IDLE_W) return "Nothing switched on";
-  return "Normal use";
+  if (S.status === "red") return t("Unusual: something extra is drawing power");
+  if (S.status === "amber") return t("High load");
+  if (p < IDLE_W) return t("Nothing switched on");
+  return t("Normal use");
 }
 
 const $ = id => document.getElementById(id);
@@ -27,14 +27,8 @@ const DI_TEXT = {
   red: "There is a problem: the substation is not providing electricity",
   grey: "No data from gateway",
 };
-const DI_TEXT_HY = {
-  green: "Էլեկտրաէներգիան մատակարարվում է",
-  red: "Խնդիր կա. ենթակայանը էլեկտրաէներգիա չի մատակարարում",
-  grey: "Գեյթվեյից տվյալներ չկան",
-};
 // DI_ALARM=overload: lamp ON (input 1) = overload, lamp OFF = normal
 const OVL_TEXT = { green: "Normal operation", red: "There is a problem: the substation is overloaded", grey: "No data from gateway" };
-const OVL_TEXT_HY = { green: "Նորմալ աշխատանք", red: "Խնդիր կա. ենթակայանը գերբեռնված է", grey: "Գեյթվեյից տվյալներ չկան" };
 const isOverloadMode = () => S.diAlarm === "overload";
 const DI_WINDOW_S = 600;
 function fmtDur(sec) {
@@ -52,6 +46,10 @@ const S = {
   lastSeenLocal: null,   // Date.now() when the last fresh reading arrived
   lastPower: null, skewMs: 0, events: [],
 };
+
+$("banner-text").textContent = t("Waiting for data");
+$("conn-text").textContent = t("Connecting…");
+$("station-name").textContent = t("Live demo");
 
 if (KIOSK) {
   document.body.classList.add("kiosk");
@@ -78,19 +76,21 @@ function markerKey() { return `${S.status}${isIdle() ? "-idle" : ""}`; }
 function markerIcon() {
   return L.divIcon({
     className: "",
-    html: `<div class="live-marker st-${ST_CLASS[S.status]}${isIdle() ? " idle" : ""}"><span class="ring"></span><span class="ring r2"></span><span class="core"></span></div>`,
-    iconSize: [34, 34], iconAnchor: [17, 17],
+    html: isIdle()
+      ? `<div class="live-marker st-${ST_CLASS[S.status]} idle"><span class="ring"></span><span class="ring r2"></span><span class="core"></span></div>`
+      : `<div class="live-pin big st-${ST_CLASS[S.status]}"><span class="halo"></span><span class="halo h2"></span><span class="pin-core"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 5 13.5h5.5L9.5 22 19 9.5h-5.5z" fill="currentColor"/></svg></span></div>`,
+    iconSize: isIdle() ? [34, 34] : [60, 60], iconAnchor: isIdle() ? [17, 17] : [30, 30],
   });
 }
 
 function tooltipHtml() {
-  const name = S.station ? esc(S.station.name) : "Demo station";
+  const name = S.station ? esc(S.station.name) : t("Live demo");
   if (S.signal === "di") {
-    const t = S.status === "grey" ? "no data" : isOverloadMode() ? (S.status === "red" ? "OVERLOAD" : "Normal")
-      : S.status === "red" ? "Electricity OFF" : "Electricity ON";
-    return `<b>${name}</b><br>${t}`;
+    const w = S.status === "grey" ? t("no data") : isOverloadMode() ? (S.status === "red" ? t("OVERLOAD") : t("Normal"))
+      : S.status === "red" ? t("Electricity OFF") : t("Electricity ON");
+    return `<b>${name}</b><br>${esc(w)}`;
   }
-  const p = S.status === "grey" ? "no data" : `${fmt(S.lastPower, nf0)} W`;
+  const p = S.status === "grey" ? t("no data") : `${fmt(S.lastPower, nf0)} W`;
   return `<b>${name}</b><br>${p}`;
 }
 
@@ -99,7 +99,9 @@ function renderMarker() {
   if (!marker) {
     marker = L.marker([S.station.lat, S.station.lng], { icon: markerIcon(), title: S.station.name, keyboard: true })
       .addTo(map).on("click", toggleScheme);
-    marker.bindTooltip(tooltipHtml(), { permanent: true, direction: "right", offset: [18, 0], className: "ss-label live-tt" });
+    const phone = window.matchMedia("(max-width: 860px)").matches;
+    marker.bindTooltip(tooltipHtml(), { permanent: true, direction: phone ? "top" : "right", offset: phone ? [0, -30] : [26, 0],
+                                        className: "ss-label live-tt" });
     marker._st = markerKey();
     map.setView([S.station.lat, S.station.lng], 12);
   } else if (marker._st !== markerKey()) {
@@ -117,14 +119,14 @@ function renderScheme() {
   $("ms-tag").setAttribute("class", `st-${cls}`);
   if (S.signal === "di") {
     const ovl = isOverloadMode();
-    $("ms-status").textContent = S.status === "grey" ? "UNKNOWN" : ovl ? (S.status === "red" ? "OVERLOAD" : "NORMAL")
-      : S.status === "green" ? "ON" : "OFF";
-    $("ms-power").textContent = S.status === "grey" ? "no data" : ovl ? (S.status === "red" ? "Overloaded" : "Normal load")
-      : S.status === "green" ? "Supplying electricity" : "No electricity";
+    $("ms-status").textContent = t(S.status === "grey" ? "UNKNOWN" : ovl ? (S.status === "red" ? "OVERLOAD" : "NORMAL")
+      : S.status === "green" ? "ON" : "OFF");
+    $("ms-power").textContent = t(S.status === "grey" ? "no data" : ovl ? (S.status === "red" ? "Overload" : "Normal")
+      : S.status === "green" ? "Supplying electricity" : "Supply lost");
     $("ms-feeder").setAttribute("class", S.status === "green" ? "cond kv04" : "cond dead");
   } else {
-    $("ms-status").textContent = ST_TEXT[S.status];
-    $("ms-power").textContent = S.status === "grey" ? "no data" : `${fmt(S.lastPower, nf0)} W`;
+    $("ms-status").textContent = t(ST_TEXT[S.status]);
+    $("ms-power").textContent = S.status === "grey" ? t("no data") : `${fmt(S.lastPower, nf0)} W`;
     $("ms-feeder").setAttribute("class", S.status === "grey" ? "cond dead" : "cond kv04");
   }
   if (S.station) $("ms-title").textContent = S.station.name;
@@ -136,11 +138,11 @@ function renderStatus() {
   const b = $("banner");
   b.className = `status-banner st-${cls}`;
   if (S.signal === "di") {
-    const [en, hy] = isOverloadMode() ? [OVL_TEXT, OVL_TEXT_HY] : [DI_TEXT, DI_TEXT_HY];
-    $("banner-text").innerHTML = `${esc(en[S.status] || "")}<span class="hy" lang="hy">${esc(hy[S.status] || "")}</span>`;
+    const en = isOverloadMode() ? OVL_TEXT : DI_TEXT;
+    $("banner-text").textContent = t(en[S.status] || "");
     renderDi();
   } else {
-    let text = ST_TEXT[S.status];
+    let text = t(ST_TEXT[S.status]);
     if (S.status === "red" && typeof S.lastPower === "number") text += ` · ${fmt(S.lastPower, nf0)} W`;
     $("banner-text").textContent = text;
   }
@@ -163,27 +165,27 @@ function renderDi() {
   const ovl = isOverloadMode();
   // S.supplyOn = "all is well" (true) / "alarm" (false) as confirmed by the server, in both modes
   const good = S.status === "grey" ? null : S.supplyOn;
-  const v = good == null ? "UNKNOWN" : ovl ? (good ? "NORMAL" : "OVERLOAD") : (good ? "ON" : "OFF");
+  const v = t(good == null ? "UNKNOWN" : ovl ? (good ? "NORMAL" : "OVERLOAD") : (good ? "ON" : "OFF"));
   const cls = good == null ? "unknown" : good ? "on" : "off";
   const el = $("di-val");
   el.textContent = v;
   el.className = `tile-val di-val di-${cls}`;
-  $("di-label").textContent = ovl ? "Load · Բեռնվածություն" : "Electricity · Էլեկտրաէներգիա";
+  $("di-label").textContent = t(ovl ? "Load" : "Electricity");
   let since = "";
   if (S.confirmedSince && S.status !== "grey") {
-    const t = new Date(S.confirmedSince).getTime();
-    since = `since ${timeOf(S.confirmedSince)} (${fmtDur((Date.now() + S.skewMs - t) / 1000)})`;
+    const t0 = new Date(S.confirmedSince).getTime();
+    since = t("since {time} ({dur})", { time: timeOf(S.confirmedSince), dur: fmtDur((Date.now() + S.skewMs - t0) / 1000) });
   } else if (S.status === "grey") {
-    const last = S.supplyOn == null ? null : ovl ? (S.supplyOn ? "NORMAL" : "OVERLOAD") : (S.supplyOn ? "ON" : "OFF");
-    since = last == null ? "state unknown" : `state unknown · last known: ${last}`;
+    const last = S.supplyOn == null ? null : t(ovl ? (S.supplyOn ? "NORMAL" : "OVERLOAD") : (S.supplyOn ? "ON" : "OFF"));
+    since = last == null ? t("state unknown") : t("state unknown · last known: {v}", { v: last });
   }
   $("di-since").textContent = since;
   $("di-input").textContent = S.lastDi == null ? "" :
-    `Gateway input: di1 = ${S.lastDi ? 1 : 0}${ovl ? ` (light ${S.lastDi ? "on" : "off"})` : ""}`;
-  $("di-chart-title").textContent = ovl ? "Load, last 10 minutes" : "Electricity, last 10 minutes";
-  $("lg-good").textContent = ovl ? "Normal" : "On"; $("lg-bad").textContent = ovl ? "Overload" : "Off";
-  $("di-bridge").textContent = S.source === "simulator" ? "Simulator is on air"
-    : S.bridgeOnline === true ? "DI bridge online" : S.bridgeOnline === false ? "DI bridge OFFLINE" : "";
+    t("Gateway input: di1 = {v}", { v: S.lastDi ? 1 : 0 }) + (ovl ? ` (${t(S.lastDi ? "light on" : "light off")})` : "");
+  $("di-chart-title").textContent = t(ovl ? "Load, last 10 minutes" : "Electricity, last 10 minutes");
+  $("lg-good").textContent = t(ovl ? "Normal" : "On"); $("lg-bad").textContent = t(ovl ? "Overload" : "Off");
+  $("di-bridge").textContent = S.source === "simulator" ? t("Simulator is on air")
+    : S.bridgeOnline === true ? t("DI bridge online") : S.bridgeOnline === false ? t("DI bridge OFFLINE") : "";
   $("di-bridge").className = `di-bridge ${S.bridgeOnline === false && S.source !== "simulator" ? "bad" : ""}`;
 }
 
@@ -207,7 +209,7 @@ function renderReading(r) {
   S.lastPower = r.powerW;
   $("t-power").textContent = typeof r.powerW === "number" && r.powerW < 100 ? fmt(r.powerW, nf1) : fmt(r.powerW, nf0);
   $("t-load").textContent = loadText(r.powerW);
-  if (S.status === "red") $("banner-text").textContent = `${ST_TEXT.red} · ${fmt(r.powerW, nf0)} W`;
+  if (S.status === "red") $("banner-text").textContent = `${t(ST_TEXT.red)} · ${fmt(r.powerW, nf0)} W`;
   $("t-current").textContent = fmt(r.currentA, nf2);
   $("t-voltage").textContent = fmt(r.voltageV, nf1);
   $("t-pf").textContent = fmt(r.pf, nf2);
@@ -218,48 +220,44 @@ function renderReading(r) {
 
 function renderUpdated() {
   const el = $("updated");
-  if (S.lastSeenLocal == null) { el.textContent = "No data yet"; return; }
+  if (S.lastSeenLocal == null) { el.textContent = t("No data yet"); return; }
   const s = Math.max(0, Math.round((Date.now() - S.lastSeenLocal) / 1000));
-  el.textContent = s <= 1 ? "Updated just now" : `Updated ${nf0.format(s)} s ago`;
+  el.textContent = s <= 1 ? t("Updated just now") : t("Updated {s} s ago", { s: nf0.format(s) });
   el.classList.toggle("stale", S.status === "grey");
 }
 
 // ------------------------------------------------------------------ events
 function eventText(e) {
-  const t = eventText0(e);
-  if (e.kind !== "incident") return t;
+  const base = eventText0(e);
+  if (e.kind !== "incident") return base;
   const extra = [];
-  if (typeof e.alertS === "number") extra.push(`alert in ${e.alertS.toFixed(1)} s`);
-  if (e.ackBy) extra.push(`ack ${e.ackBy} (${(e.ackS ?? 0).toFixed(0)} s)`);
-  return extra.length ? `${t} · ${extra.join(" · ")}` : t;
+  if (typeof e.alertS === "number") extra.push(t("alert in {s} s", { s: e.alertS.toFixed(1) }));
+  if (e.ackBy) extra.push(t("ack {name} ({s} s)", { name: e.ackBy, s: (e.ackS ?? 0).toFixed(0) }));
+  return extra.length ? `${base} · ${extra.join(" · ")}` : base;
 }
 
 function eventText0(e) {
-  const unit = (S.alertChannel || window.ALERT_CHANNEL) === "email" ? ["email", "address", "addresses"] : ["SMS", "phone", "phones"];
-  const sms = e.smsSent ? ` · ${unit[0]} to ${e.smsSent} ${e.smsSent === 1 ? unit[1] : unit[2]}` : "";
+  const sms = e.smsSent ? ` · ${t((S.alertChannel || window.ALERT_CHANNEL) === "email" ? "email to {n}" : "SMS to {n}", { n: e.smsSent })}` : "";
   if (S.signal === "di") {
     if (e.toState === "red" && e.fromState !== "red") {
-      const lasted = e.durationS != null ? ` · lasted ${fmtDur(e.durationS)}` : (e.id === S.events.find(x => x.toState === "red")?.id && S.status === "red" ? " · ongoing" : "");
-      return `${e.message || (isOverloadMode() ? "Overload" : "Supply lost")}${lasted}${sms}`;
+      const lasted = e.durationS != null ? ` · ${t("lasted {d}", { d: fmtDur(e.durationS) })}` : (e.id === S.events.find(x => x.toState === "red")?.id && S.status === "red" ? ` · ${t("ongoing")}` : "");
+      return `${e.message || t(isOverloadMode() ? "Overload" : "Supply lost")}${lasted}${sms}`;
     }
     return `${e.message || e.toState}${sms}`;
   }
   if (e.toState === "red") {
-    let t = "Power spike";
+    let txt = t("Power spike");
     const usual = /usual ([\d,.]+) W/.exec(e.message || "");
-    if (usual) t += ` (usual ${usual[1]} W)`;
-    if (e.peakW) t += ` · peak ${nf0.format(e.peakW)} W`;
-    if (e.smsSent) t += ` · SMS to ${e.smsSent} phone${e.smsSent === 1 ? "" : "s"}`;
-    return t;
+    if (usual) txt += ` (usual ${usual[1]} W)`;
+    if (e.peakW) txt += ` · peak ${nf0.format(e.peakW)} W`;
+    return txt + sms;
   }
-  let t = e.message || `${e.fromState} → ${e.toState}`;
-  if (e.smsSent) t += ` · SMS to ${e.smsSent} phone${e.smsSent === 1 ? "" : "s"}`;
-  return t;
+  return (e.message || `${e.fromState} → ${e.toState}`) + sms;
 }
 
 function renderEvents() {
   const list = $("events");
-  if (!S.events.length) { list.innerHTML = `<li><span></span><span class="hint">No events yet.</span></li>`; return; }
+  if (!S.events.length) { list.innerHTML = `<li><span></span><span class="hint">${esc(t("No events yet."))}</span></li>`; return; }
   list.innerHTML = S.events.slice(0, 10).map(e => `
     <li class="st-${ST_CLASS[e.toState] || "offline"}"><span class="ev-time">${timeOf(e.ts)}</span>
     <span class="ev-text"><span class="mark"></span>${esc(eventText(e))}</span></li>`).join("");
@@ -275,15 +273,15 @@ function renderIncident() {
   box.hidden = !fresh;
   if (!fresh) return;
   $("tta-screen").textContent = secs(e.screenS);
-  $("tta-alert-label").textContent = `Switch → ${channelWord()}`;
+  $("tta-alert-label").textContent = t(`Switch → ${channelWord()}`);
   $("tta-alert").textContent = typeof e.alertS === "number" ? secs(e.alertS)
-    : e.notifiedAt ? "–" : (e.endedAt ? "not sent" : "sending…");
+    : e.notifiedAt ? "–" : t(e.endedAt ? "not sent" : "sending…");
   const ongoing = !e.endedAt;
   if (e.ackBy) {
-    $("ack-text").textContent = `Acknowledged by ${e.ackBy} at ${clock(e.ackAt, false)}, ${Math.round(e.ackS ?? 0)} s after alert`;
+    $("ack-text").textContent = t("Acknowledged by {name} at {time}, {s} s after alert", { name: e.ackBy, time: clock(e.ackAt, false), s: Math.round(e.ackS ?? 0) });
     $("ack-text").className = "ack-text done";
   } else {
-    $("ack-text").textContent = ongoing ? "Not acknowledged yet" : `Ended without acknowledgement`;
+    $("ack-text").textContent = t(ongoing ? "Not acknowledged yet" : "Ended without acknowledgement");
     $("ack-text").className = "ack-text";
   }
   $("ack-form").hidden = !!e.ackBy;
@@ -300,8 +298,14 @@ $("ack-form").addEventListener("submit", async ev => {
                                              body: JSON.stringify({ name }) });
     const body = await r.json().catch(() => ({}));
     if (r.ok) { S.incident = body; renderIncident(); upsertEvent(body); }
-    else $("ack-text").textContent = body.detail === "already_acknowledged" ? "Already acknowledged" : "No open incident";
-  } catch (e) { $("ack-text").textContent = "No connection, try again"; }
+    else $("ack-text").textContent = t(body.detail === "already_acknowledged" ? "Already acknowledged" : "No open incident");
+  } catch (e) { $("ack-text").textContent = t("No connection, try again"); }
+});
+
+// redraw every text built here when EN / ՀՅ is switched
+window.addEventListener("langchange", () => {
+  renderStatus(); renderEvents(); renderIncident(); renderUpdated(); dirty = true;
+  if ($("conn").classList.contains("on")) setConn(true, t("Live"));
 });
 
 // ------------------------------------------------------------------ KPI strip (last 24 h)
@@ -401,8 +405,8 @@ function drawDiChart() {
   dctx.fillStyle = css("--muted");
   const [goodLbl, badLbl] = isOverloadMode() ? ["OK", "OVL"] : ["ON", "OFF"];
   dctx.fillText(goodLbl, 4, yOn + 12); dctx.fillText(badLbl, 4, yOff + 12);
-  dctx.fillText("−10 min", padL, h - 4);
-  dctx.textAlign = "right"; dctx.fillText("now", w - padR, h - 4); dctx.textAlign = "left";
+  dctx.fillText(t("−10 min"), padL, h - 4);
+  dctx.textAlign = "right"; dctx.fillText(t("now"), w - padR, h - 4); dctx.textAlign = "left";
   dctx.strokeStyle = css("--rule"); dctx.beginPath(); dctx.moveTo(padL, base); dctx.lineTo(w - padR, base); dctx.stroke();
   const gap = Math.max(3, (window.STALE_S || 10)) * 1000;
   // merge readings into runs of the same value; a silence longer than the stale time ends a run
@@ -486,7 +490,7 @@ function connect() {
   if (es) es.close();
   es = new EventSource("/api/live/stream");
   es.addEventListener("open", async () => {
-    setConn(true, "Live");
+    setConn(true, t("Live"));
     if (retry > 0) { try { await loadAll(); } catch (e) { /* next message will fix it */ } }
     retry = 0;
   });
@@ -506,12 +510,12 @@ function connect() {
   es.addEventListener("error", () => {
     es.close();
     const delay = Math.min(30000, 1000 * 2 ** retry++);
-    setConn(false, `Reconnecting in ${Math.round(delay / 1000)} s…`);
+    setConn(false, t("Reconnecting in {s} s…", { s: Math.round(delay / 1000) }));
     retryTimer = setTimeout(connect, delay);
   });
 }
 
 (async function start() {
-  try { await loadAll(); } catch (e) { retry = 1; setConn(false, "Can't reach the server. Retrying…"); }
+  try { await loadAll(); } catch (e) { retry = 1; setConn(false, t("Can't reach the server. Retrying…")); }
   connect();
 })();

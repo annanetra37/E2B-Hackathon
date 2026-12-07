@@ -2,7 +2,7 @@
 Analytics for one station over a time window: KPIs, a state timeline and the incident list.
 Pure functions over rows from the events table (no I/O), so they are easy to test.
 
-  incident      an alarm episode: event kind "incident" (overload / supply lost / power spike) until ended_at
+  incident      an alarm episode: one stretch of RED on the timeline (overload / supply lost / power spike)
   time to screen  trigger_at -> detected_at  (input changed -> alarm shown; includes the safety hold)
   time to alert   trigger_at -> notified_at  (input changed -> first email / SMS accepted by the provider)
   time to ack     detected_at -> ack_at      (alarm shown -> operator tapped "I'm on it")
@@ -48,8 +48,43 @@ def segments(events: list[dict], before: dict | None, start: datetime, end: date
     return out
 
 
-def compute(*, events: list[dict], before: dict | None, incidents: list[dict], start: datetime, end: datetime,
-            now: datetime | None = None) -> dict:
+def _episodes(events: list[dict], before: dict | None, incidents: list[dict], now: datetime) -> list[dict]:
+    """Every stretch of RED on the timeline is one incident, whatever the row's kind (rows written before
+    the incident columns existed count too). The row that turned the state red supplies the timing,
+    notified count and acknowledgement; an incident row with the same id (fuller data) wins."""
+    by_id = {e["id"]: e for e in incidents}
+    open_ep: dict | None = None
+    out: list[dict] = []
+    state = before["to_state"] if before else "none"
+    if state == "red":
+        row = before
+        if before.get("from_state") == "red":              # `before` only repeats red: use the incident that began it
+            older = [i for i in incidents if i["ts"] <= before["ts"]]
+            row = older[-1] if older else before
+        open_ep = {"row": by_id.get(row["id"], row), "end": None}
+    for e in events:
+        if e.get("kind") == "nodata" or e["to_state"] == state:
+            continue
+        if e["to_state"] == "red":
+            open_ep = {"row": by_id.get(e["id"], e), "end": None}
+        elif state == "red" and open_ep:
+            open_ep["end"] = e["ts"]
+            out.append(open_ep)
+            open_ep = None
+        state = e["to_state"]
+    if open_ep:
+        out.append(open_ep)
+    return out
+
+
+def compute(*, events: list[dict], before: dict | None, start: datetime, end: datetime,
+            incidents: list[dict] | None = None, now: datetime | None = None) -> dict:
+    """KPIs over [start, end], all derived from the same state timeline that the page draws:
+      incidents        RED stretches that START inside the window
+      overloadMinutes  minutes of RED inside the window (ongoing ones count up to now)
+      uptimePct        100 - RED share of the time with data (grey and before-monitoring time not counted)
+      dataAvailabilityPct  share of the monitored time with data (not grey)
+      averages         over the incidents listed (those overlapping the window)"""
     now = now or datetime.now(timezone.utc)
     end = min(end, now)
     if end <= start:
@@ -62,20 +97,11 @@ def compute(*, events: list[dict], before: dict | None, incidents: list[dict], s
     counted = known + per_state["grey"]
 
     rows = []
-    overload_s = 0.0
-    for e in incidents:
+    for ep in _episodes(events, before, incidents or [], now):
+        e, en = ep["row"], ep["end"]
         st = e.get("trigger_at") or e["ts"]
-        en = e.get("ended_at")
-        ongoing = en is None
-        stop = min(en or now, end)
-        overlap = (stop - max(st, start)).total_seconds()
-        if overlap > 0:
-            overload_s += overlap
-        duration = e.get("duration_s")
-        if duration is None:
-            duration = ((en or now) - st).total_seconds()
-        rows.append({"id": e["id"], "start": st, "end": en, "ongoing": ongoing,
-                     "durationS": round(duration, 1), "message": e.get("message"),
+        rows.append({"id": e["id"], "start": st, "end": en, "ongoing": en is None,
+                     "durationS": round(((en or now) - st).total_seconds(), 1), "message": e.get("message"),
                      "notified": e.get("sms_sent") or 0, "ackBy": e.get("ack_by"), "ackAt": e.get("ack_at"),
                      **timing(e)})
     started_in_window = [r for r in rows if start <= r["start"] <= end]
@@ -88,7 +114,7 @@ def compute(*, events: list[dict], before: dict | None, incidents: list[dict], s
         "from": start, "to": end,
         "kpis": {
             "incidents": len(started_in_window),
-            "overloadMinutes": round(overload_s / 60, 1),
+            "overloadMinutes": round(per_state["red"] / 60, 1),
             "avgScreenS": avg("screenS"),
             "avgAlertS": avg("alertS"),
             "avgAckS": avg("ackS"),

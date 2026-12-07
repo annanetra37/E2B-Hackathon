@@ -102,7 +102,8 @@ const EMAIL_T = {
   },
 };
 let channel = "sms";
-let lang = (navigator.language || "").toLowerCase().startsWith("hy") ? "hy" : "en";
+let lang = (() => { try { return localStorage.getItem("gbLang"); } catch (e) { return null; } })();
+if (lang !== "en" && lang !== "hy") lang = (navigator.language || "").toLowerCase().startsWith("hy") ? "hy" : "en";
 const $ = id => document.getElementById(id);
 
 function t(key) { return (channel === "email" && EMAIL_T[lang][key]) || T[lang][key]; }
@@ -126,7 +127,9 @@ function apply() {
   document.querySelectorAll(".lang-switch button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
   $("error").textContent = "";
 }
-document.querySelectorAll(".lang-switch button").forEach(b => b.addEventListener("click", () => { lang = b.dataset.lang; apply(); }));
+document.querySelectorAll(".lang-switch button").forEach(b => b.addEventListener("click", () => {
+  lang = b.dataset.lang; try { localStorage.setItem("gbLang", lang); } catch (e) {} apply();
+}));
 apply();
 fetch("/api/demo/channel", { cache: "no-store" }).then(r => r.json()).then(d => useChannel(d.channel)).catch(() => {});
 

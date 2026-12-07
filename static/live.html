@@ -11,19 +11,21 @@
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/live.css">
+<script src="/static/i18n.js"></script>
 </head>
 <body class="live-body">
 <nav class="topnav" aria-label="Main">
-  <a href="/">All substations</a>
-  <a href="/demo/sim">Simulator</a>
-  <a href="/live" aria-current="page">Live <span class="live-badge">LIVE</span></a>
-  <a href="/analytics">Analytics</a>
+  <a class="brand" href="/" aria-label="GridBox home"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><rect x="2" y="8" width="3" height="6" fill="#9fb3ab"/><rect x="6.5" y="4" width="3" height="10" fill="#dfe6e2"/><rect x="11" y="2" width="3" height="12" fill="#e5483d"/></svg><span>GridBox</span></a>
+  <a href="/"><span data-i18n>Map</span></a>
+  <a href="/live" aria-current="page"><span data-i18n>Live</span> <span class="live-badge">LIVE</span></a>
+  <a href="/analytics"><span data-i18n>Analytics</span></a>
+  <a href="/demo/sim"><span data-i18n>Simulator</span></a>
   <a href="/demo/join" class="nav-cta" data-alert-label="nav">Get SMS alerts</a>
 </nav>
 <div class="live-layout">
   <main class="live-map-col">
     <div id="map" role="region" aria-label="Map with the live demo substation"></div>
-    <div class="sim-label" id="sim-label" hidden>SIMULATION</div>
+    <div class="sim-label" id="sim-label" hidden data-i18n>SIMULATION</div>
     <aside class="qr-corner" id="qr-corner" hidden>
       <img src="/api/demo/qr.svg" alt="QR code: sign up for the SMS alert" width="150" height="150">
       <p data-alert-label="qr">Scan to get the SMS alert</p>
@@ -50,21 +52,29 @@
   </main>
   <aside class="live-side">
     <header class="live-head">
-      <h1 id="station-name">Live demo</h1>
-      <p class="conn" id="conn"><span class="conn-dot"></span><span id="conn-text">Connecting…</span></p>
+      <div class="live-head-row">
+        <div>
+          <h1 id="station-name">Live demo</h1>
+          <p class="conn" id="conn"><span class="conn-dot"></span><span id="conn-text">Connecting…</span></p>
+        </div>
+        <a class="btn analytics-btn" href="/analytics" id="analytics-btn">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 14V9h2.5v5zm4.75 0V5h2.5v9zM11.5 14V2H14v12z" fill="currentColor"/></svg>
+          <span data-i18n>Analytics</span>
+        </a>
+      </div>
     </header>
     <div class="status-banner st-offline" id="banner" aria-live="polite">
       <span class="dot"></span><span class="banner-text" id="banner-text">Waiting for data</span>
     </div>
     <section class="incident-box" id="incident-box" hidden aria-live="polite">
       <div class="tta">
-        <span class="tta-item"><span class="tta-label">Switch → screen</span><b id="tta-screen">–</b></span>
+        <span class="tta-item"><span class="tta-label" data-i18n>Switch → screen</span><b id="tta-screen">–</b></span>
         <span class="tta-item"><span class="tta-label" id="tta-alert-label">Switch → email</span><b id="tta-alert">–</b></span>
       </div>
       <div class="ack-row">
         <form class="ack-form" id="ack-form" hidden>
-          <input id="ack-name" type="text" maxlength="40" placeholder="Your name" aria-label="Your name" autocomplete="name">
-          <button class="btn ack-btn" type="submit">I'm on it</button>
+          <input id="ack-name" type="text" maxlength="40" placeholder="Your name" aria-label="Your name" data-i18n-ph="Your name" data-i18n-aria="Your name" autocomplete="name">
+          <button class="btn ack-btn" type="submit" data-i18n>I'm on it</button>
         </form>
         <p class="ack-text" id="ack-text"></p>
       </div>
@@ -79,32 +89,35 @@
       <p class="di-bridge" id="di-bridge"></p>
     </section>
     <div class="tiles" id="power-tiles">
-      <div class="tile big"><span class="tile-label">Power</span><span class="tile-val"><span id="t-power">–</span><span class="u">W</span></span><span class="load" id="t-load"></span></div>
-      <div class="tile"><span class="tile-label">Current</span><span class="tile-val"><span id="t-current">–</span><span class="u">A</span></span></div>
-      <div class="tile"><span class="tile-label">Voltage</span><span class="tile-val"><span id="t-voltage">–</span><span class="u">V</span></span></div>
-      <div class="tile"><span class="tile-label">Power factor</span><span class="tile-val"><span id="t-pf">–</span></span></div>
-      <div class="tile"><span class="tile-label">Frequency</span><span class="tile-val"><span id="t-freq">–</span><span class="u">Hz</span></span></div>
+      <div class="tile big"><span class="tile-label" data-i18n>Power</span><span class="tile-val"><span id="t-power">–</span><span class="u">W</span></span><span class="load" id="t-load"></span></div>
+      <div class="tile"><span class="tile-label" data-i18n>Current</span><span class="tile-val"><span id="t-current">–</span><span class="u">A</span></span></div>
+      <div class="tile"><span class="tile-label" data-i18n>Voltage</span><span class="tile-val"><span id="t-voltage">–</span><span class="u">V</span></span></div>
+      <div class="tile"><span class="tile-label" data-i18n>Power factor</span><span class="tile-val"><span id="t-pf">–</span></span></div>
+      <div class="tile"><span class="tile-label" data-i18n>Frequency</span><span class="tile-val"><span id="t-freq">–</span><span class="u">Hz</span></span></div>
     </div>
     <p class="updated" id="updated">No data yet</p>
-    <a class="kpi-strip" id="kpis" href="/analytics" title="Open the analytics page">
-      <span class="kpi"><b id="k-inc">–</b><span>incidents · 24 h</span></span>
-      <span class="kpi"><b id="k-min">–</b><span>alarm minutes</span></span>
-      <span class="kpi"><b id="k-alert">–</b><span>avg time to alert</span></span>
-      <span class="kpi"><b id="k-up">–</b><span>uptime</span></span>
+    <a class="kpi-card" id="kpis" href="/analytics">
+      <span class="kpi-head"><span data-i18n>Last 24 hours</span><span class="kpi-open"><span data-i18n>Open analytics</span> →</span></span>
+      <span class="kpi-strip">
+        <span class="kpi"><b id="k-inc">–</b><span data-i18n>incidents</span></span>
+        <span class="kpi"><b id="k-min">–</b><span data-i18n>alarm minutes</span></span>
+        <span class="kpi"><b id="k-alert">–</b><span data-i18n>avg time to alert</span></span>
+        <span class="kpi"><b id="k-up">–</b><span data-i18n>uptime</span></span>
+      </span>
     </a>
     <a class="btn wide join-btn" href="/demo/join" data-alert-label="button">Get the SMS alert on your phone · Ստացեք SMS ահազանգ</a>
     <section class="chart-box" id="di-chart-box" hidden>
       <h2 id="di-chart-title">Electricity, last 10 minutes</h2>
       <canvas id="di-chart" height="120" aria-label="On/off chart of the supply for the last 10 minutes" role="img"></canvas>
-      <p class="chart-legend"><span class="sw sw-on"></span><span id="lg-good">On</span> <span class="sw sw-off"></span><span id="lg-bad">Off</span> <span class="sw sw-none"></span>No data</p>
+      <p class="chart-legend"><span class="sw sw-on"></span><span id="lg-good">On</span> <span class="sw sw-off"></span><span id="lg-bad">Off</span> <span class="sw sw-none"></span><span data-i18n>No data</span></p>
     </section>
     <section class="chart-box" id="power-chart-box">
-      <h2>Power, last 2 minutes</h2>
+      <h2 data-i18n>Power, last 2 minutes</h2>
       <canvas id="chart" height="180" aria-label="Live power chart with warning and alarm lines" role="img"></canvas>
-      <p class="chart-legend"><span class="lg-warn"></span>Warning <span id="lg-warn-v"></span> <span class="lg-alarm"></span>Alarm <span id="lg-alarm-v"></span></p>
+      <p class="chart-legend"><span class="lg-warn"></span><span data-i18n>Warning</span> <span id="lg-warn-v"></span> <span class="lg-alarm"></span><span data-i18n>Alarm</span> <span id="lg-alarm-v"></span></p>
     </section>
     <section class="feed live-feed">
-      <h2>Events</h2>
+      <h2 data-i18n>Events</h2>
       <ol id="events"><li><span></span><span class="hint">No events yet.</span></li></ol>
     </section>
   </aside>
