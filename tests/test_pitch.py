@@ -58,7 +58,7 @@ def test_ongoing_incident_counts_until_now_and_window_clips():
     inc = dict(before, trigger_at=at(-30))
     res = compute(events=[], before=before, incidents=[inc], start=at(0), end=at(60), now=at(20))
     assert res["kpis"]["overloadMinutes"] == 20.0                       # window start .. now
-    assert res["kpis"]["incidents"] == 0                                # it started before the window
+    assert res["kpis"]["incidents"] == 1 and res["kpis"]["startedBefore"] == 1   # listed, began before the window
     assert res["incidents"][0]["ongoing"] is True and res["incidents"][0]["durationS"] == 50 * 60
     assert segments([], before, at(0), at(20)) == [{"from": at(0), "to": at(20), "state": "red"}]
 
@@ -146,7 +146,7 @@ def test_every_red_stretch_counts_even_rows_without_kind():
     res = compute(events=events, before=before, start=at(0), end=at(60), now=at(60))
     k = res["kpis"]
     assert k["overloadMinutes"] == 40.0                                  # 0..30 and 50..60
-    assert k["incidents"] == 1                                           # the one that started at 50
+    assert k["incidents"] == 2 and k["startedBefore"] == 1              # same as the list; one began earlier
     assert [(r["id"], r["ongoing"], r["durationS"]) for r in res["incidents"]] == [(1, False, 40 * 60), (4, True, 600)]
     assert res["incidents"][0]["notified"] == 2
     assert k["overloadMinutes"] * 60 == k["secondsByState"]["red"]       # KPIs match the timeline
