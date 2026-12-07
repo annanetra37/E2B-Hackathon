@@ -267,16 +267,22 @@ function renderEvents() {
 const secs = v => (typeof v === "number" ? `${v.toFixed(1)} s` : "–");
 function channelWord() { return (S.alertChannel || window.ALERT_CHANNEL) === "email" ? "email" : "SMS"; }
 
+// The box shows the incident going on now (with "I'm on it"); after it ends it stays for 10 minutes
+// as a short "last incident" summary, without the button: there is nothing left to take on.
+const LAST_INCIDENT_SHOWN_MS = 10 * 60e3;
 function renderIncident() {
   const box = $("incident-box"), e = S.incident;
-  const fresh = e && (!e.endedAt || Date.now() + S.skewMs - new Date(e.endedAt).getTime() < 3600e3);
+  const now = Date.now() + S.skewMs;
+  const ongoing = !!e && !e.endedAt;
+  const fresh = e && (ongoing || now - new Date(e.endedAt).getTime() < LAST_INCIDENT_SHOWN_MS);
   box.hidden = !fresh;
   if (!fresh) return;
+  $("inc-head").textContent = ongoing ? t("Overload in progress")
+    : t("Last incident · ended {time} · lasted {d}", { time: clock(e.endedAt, false), d: fmtDur(e.durationS ?? 0) });
   $("tta-screen").textContent = secs(e.screenS);
   $("tta-alert-label").textContent = t(`Switch → ${channelWord()}`);
   $("tta-alert").textContent = typeof e.alertS === "number" ? secs(e.alertS)
     : e.notifiedAt ? "–" : t(e.endedAt ? "not sent" : "sending…");
-  const ongoing = !e.endedAt;
   if (e.ackBy) {
     $("ack-text").textContent = t("Acknowledged by {name} at {time}, {s} s after alert", { name: e.ackBy, time: clock(e.ackAt, false), s: Math.round(e.ackS ?? 0) });
     $("ack-text").className = "ack-text done";
@@ -284,9 +290,10 @@ function renderIncident() {
     $("ack-text").textContent = t(ongoing ? "Not acknowledged yet" : "Ended without acknowledgement");
     $("ack-text").className = "ack-text";
   }
-  $("ack-form").hidden = !!e.ackBy;
+  $("ack-form").hidden = !!e.ackBy || !ongoing;
   box.classList.toggle("ongoing", ongoing);
 }
+setInterval(renderIncident, 15000);      // drop the summary once its 10 minutes are over
 
 $("ack-name").value = (() => { try { return localStorage.getItem("gbOperator") || ""; } catch (e) { return ""; } })();
 $("ack-form").addEventListener("submit", async ev => {
@@ -298,7 +305,11 @@ $("ack-form").addEventListener("submit", async ev => {
                                              body: JSON.stringify({ name }) });
     const body = await r.json().catch(() => ({}));
     if (r.ok) { S.incident = body; renderIncident(); upsertEvent(body); }
-    else $("ack-text").textContent = t(body.detail === "already_acknowledged" ? "Already acknowledged" : "No open incident");
+    else {
+      $("ack-text").textContent = t(body.detail === "already_acknowledged" ? "Already acknowledged"
+        : body.detail === "incident_ended" ? "Already back to normal" : "No open incident");
+      try { S.incident = (await getJSON("/api/live/incident")).incident; renderIncident(); } catch (e2) {}
+    }
   } catch (e) { $("ack-text").textContent = t("No connection, try again"); }
 });
 

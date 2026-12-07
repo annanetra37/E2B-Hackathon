@@ -716,7 +716,8 @@ class LiveService:
 
     # ================================================================== acknowledge + analytics
     async def ack(self, name: str) -> dict:
-        """Operator taps "I'm on it": acknowledge the latest incident (ongoing, or ended in the last hour)."""
+        """Operator taps "I'm on it": acknowledge the incident that is going on right now.
+        Once the station is back to normal there is nothing left to take on (409 incident_ended)."""
         name = " ".join((name or "").split())[:40] or "Operator"
         e = await asyncio.to_thread(self.store.latest_incident, self.s.station_id)
         if not e:
@@ -724,8 +725,8 @@ class LiveService:
         if e.get("ack_at"):
             raise LookupError("already_acknowledged")
         now = datetime.now(timezone.utc)
-        if e.get("ended_at") and (now - e["ended_at"]).total_seconds() > 3600:
-            raise LookupError("no_incident")
+        if e.get("ended_at"):
+            raise LookupError("incident_ended")
         await asyncio.to_thread(self.store.ack_event, e["id"], name, now)
         self.audit("ack", f"{name} acknowledged incident {e['id']}")
         e = await asyncio.to_thread(self.store.get_event, e["id"])
@@ -746,7 +747,24 @@ class LiveService:
         res = analytics.compute(events=events, before=before, incidents=incidents, start=start, end=end)
         for r in res["incidents"]:
             r["recipients"] = await self._recipients(r["id"])
+            r["notSentReason"] = None if r["notified"] else await self._not_sent_reason(r["id"])
+        res["cooldownS"] = self.s.sms_cooldown_s
         return res
+
+    async def _not_sent_reason(self, event_id: int) -> str:
+        """Why an incident alerted nobody, from the send log: cooldown (the same people were alerted
+        moments before), daily_cap, hourly_cap, failed, disabled, or no_recipients (nobody to send to)."""
+        rows = await asyncio.to_thread(self.store.alert_skip_reasons, event_id)
+        if not rows:
+            return "no_recipients"
+        errs = [(r["error"] or "", r["status"]) for r in rows]
+        for code, test in (("cooldown", lambda e, st: e == "cooldown"),
+                           ("daily_cap", lambda e, st: "daily cap" in e),
+                           ("hourly_cap", lambda e, st: "hourly cap" in e),
+                           ("disabled", lambda e, st: "SMS_ENABLED" in e)):
+            if any(test(e, st) for e, st in errs):
+                return code
+        return "failed"
 
     async def _recipients(self, event_id: int) -> list[str]:
         """Who got the alert for an incident, masked (a•••@x.am / +374 •• ••• 456)."""

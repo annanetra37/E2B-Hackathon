@@ -461,3 +461,6 @@ body[data-status="red"] .load { color: var(--fault); }
   .lang-toggle button { padding: 5px 8px; }
   .leaflet-tooltip.live-chip .lc-name { display: none; }
 }
+.inc-head { margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.incident-box.ongoing .inc-head { color: var(--fault); }
+.an-table small.not-sent { color: var(--warn); font-weight: 600; }

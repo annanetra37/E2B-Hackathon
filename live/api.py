@@ -244,6 +244,10 @@ def build_router(get_service) -> APIRouter:
         return _jsonable({**res, "station": s.station(), "timeZone": s.s.tz, "signal": "di" if s.di else "power",
                           "diAlarm": s.s.di_alarm})
 
+    NOT_SENT = {"cooldown": "cooldown: the same people were alerted less than {c} s earlier",
+                "daily_cap": "daily limit per address reached", "hourly_cap": "hourly limit reached",
+                "failed": "sending failed", "disabled": "alerts switched off", "no_recipients": "nobody signed up"}
+
     @r.get("/api/live/report.csv", include_in_schema=False)
     async def report_csv(hours: float | None = None, from_: str | None = Query(None, alias="from"),
                          to: str | None = None):
@@ -266,12 +270,13 @@ def build_router(get_service) -> APIRouter:
         w.writerow([])
         w.writerow(["Incident", "Start", "End", "Duration", "Duration (s)", "Ongoing", "Switch to screen (s)",
                     "Switch to alert sent (s)", "Notified", "Recipients", "Acknowledged by", "Acknowledged at",
-                    "Time to acknowledge (s)", "Event"])
+                    "Time to acknowledge (s)", "Not sent because", "Event"])
         from .advice import duration as fmt_dur
         for i in res["incidents"]:
             w.writerow([i["id"], loc(i["start"]), loc(i["end"]), fmt_dur(i["durationS"]), i["durationS"],
                         "yes" if i["ongoing"] else "no", i["screenS"], i["alertS"], i["notified"],
                         "; ".join(i.get("recipients") or []), i["ackBy"] or "", loc(i["ackAt"]), i["ackS"],
+                        NOT_SENT.get(i.get("notSentReason") or "", "").format(c=f"{res['cooldownS']:g}"),
                         i["message"]])
         name = f"incidents_{s.s.station_id}_{start.astimezone(z):%Y%m%d-%H%M}_{end.astimezone(z):%Y%m%d-%H%M}.csv"
         return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",

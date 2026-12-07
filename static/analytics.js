@@ -50,6 +50,15 @@ async function load() {
   render(a);
 }
 
+// why an incident alerted nobody (from the send log)
+const NOT_SENT = {
+  cooldown: "Not sent: the same people were alerted less than {c} s earlier (cooldown)",
+  daily_cap: "Not sent: daily limit per address reached",
+  hourly_cap: "Not sent: hourly limit reached",
+  failed: "Not sent: sending failed",
+  disabled: "Not sent: alerts are switched off",
+  no_recipients: "Not sent: nobody was signed up",
+};
 let last = null;
 window.addEventListener("langchange", () => { if (last) render(last); });
 
@@ -97,7 +106,8 @@ function render(a) {
       <td>${fmtDur(i.durationS)}</td>
       <td>${fmtS(i.screenS)}</td>
       <td>${fmtS(i.alertS)}</td>
-      <td>${i.notified}${i.recipients && i.recipients.length ? `<br><small>${i.recipients.map(esc).join(", ")}</small>` : ""}</td>
+      <td>${i.notified}${i.recipients && i.recipients.length ? `<br><small>${i.recipients.map(esc).join(", ")}</small>` : ""}${
+        i.notSentReason ? `<br><small class="not-sent">${esc(t(NOT_SENT[i.notSentReason] || NOT_SENT.failed, { c: a.cooldownS }))}</small>` : ""}</td>
       <td>${i.ackBy ? `${esc(i.ackBy)}<br><small>${stamp(i.ackAt, false)} · ${esc(t("{s} after alarm", { s: fmtS(i.ackS) }))}</small>` : '<span class="hint">–</span>'}</td>
     </tr>`).join("") : `<tr><td colspan="8" class="hint">${esc(t("No incidents in this window."))}</td></tr>`;
   $("an-foot").textContent = `${t("Generated {time}", { time: stamp(new Date().toISOString()) })} · ${t(a.signal === "di" ? (a.diAlarm === "overload" ? "On/off input: light on = overload" : "On/off input: off = outage") : "Energy meter")}`;

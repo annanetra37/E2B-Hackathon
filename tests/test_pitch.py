@@ -75,10 +75,10 @@ def wait_for(fn, timeout=10.0, step=0.1):
     raise AssertionError("condition not met in time")
 
 
-def make(tmp_path, db_url):
+def make(tmp_path, db_url, cooldown=0):
     s = Settings(enabled=True, source="simulator", live_signal="di", di_alarm="overload",
                  sqlite_path=str(tmp_path / "p.db"), database_url=db_url, admin_token=TOKEN,
-                 sms_always_notify=["+37499000111"], di_off_hold_s=2, di_on_hold_s=1, sms_cooldown_s=0)
+                 sms_always_notify=["+37499000111"], di_off_hold_s=2, di_on_hold_s=1, sms_cooldown_s=cooldown)
     demo = LiveDemo(s, provider=ConsoleProvider(s), start_mqtt=False)
     app = FastAPI(lifespan=demo.lifespan)
     app.include_router(demo.router)
@@ -104,6 +104,7 @@ def test_incident_timing_ack_analytics_and_report(tmp_path, db_url):
 
         c.post("/api/demo/admin/sim/supply", json={"on": False}, headers=auth)           # lamp off: normal
         wait_for(lambda: c.get("/api/live/incident").json()["incident"]["endedAt"] is not None, timeout=10)
+        assert c.post("/api/live/ack", json={"name": "Bob"}).json()["detail"] in ("already_acknowledged", "incident_ended")
 
         a = c.get("/api/live/analytics?hours=1").json()
         k = a["kpis"]
@@ -150,3 +151,24 @@ def test_every_red_stretch_counts_even_rows_without_kind():
     assert [(r["id"], r["ongoing"], r["durationS"]) for r in res["incidents"]] == [(1, False, 40 * 60), (4, True, 600)]
     assert res["incidents"][0]["notified"] == 2
     assert k["overloadMinutes"] * 60 == k["secondsByState"]["red"]       # KPIs match the timeline
+
+
+def test_ack_only_while_ongoing_and_not_sent_reason(tmp_path, db_url):
+    """Back to normal: no more "I'm on it". A second overload inside the cooldown alerts nobody,
+    and analytics says why."""
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    with TestClient(make(tmp_path, db_url, cooldown=600)) as c:
+        wait_for(lambda: c.get("/api/live/state").json()["status"] == "green", timeout=8)
+        for _ in range(2):
+            c.post("/api/demo/admin/sim/supply", json={"on": True}, headers=auth)
+            wait_for(lambda: c.get("/api/live/state").json()["status"] == "red", timeout=10)
+            time.sleep(0.5)
+            c.post("/api/demo/admin/sim/supply", json={"on": False}, headers=auth)
+            wait_for(lambda: c.get("/api/live/state").json()["status"] == "green", timeout=10)
+        wait_for(lambda: c.get("/api/live/incident").json()["incident"]["endedAt"] is not None, timeout=10)
+        assert c.post("/api/live/ack", json={"name": "Anna"}).json()["detail"] == "incident_ended"
+        rows = wait_for(lambda: (lambda r: len(r) == 2 and r)(c.get("/api/live/analytics?hours=1").json()["incidents"]))
+        first, second = rows
+        assert first["notified"] == 1 and first["notSentReason"] is None
+        assert second["notified"] == 0 and second["notSentReason"] == "cooldown"
+        assert "cooldown" in c.get("/api/live/report.csv?hours=1").text

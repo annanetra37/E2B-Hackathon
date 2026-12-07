@@ -315,6 +315,11 @@ class Store:
         return self.execute("SELECT DISTINCT subscriber_id, phone_hash FROM sms_log WHERE event_id=? AND"
                             " status='sent' AND kind='alert'", (event_id,), fetch="all")
 
+    def alert_skip_reasons(self, event_id: int) -> list[dict]:
+        """Alert attempts for an event that were not delivered (status skipped / failed) and why."""
+        return self.execute("SELECT status, error FROM sms_log WHERE event_id=? AND kind='alert'"
+                            " AND status IN ('skipped','failed')", (event_id,), fetch="all")
+
     # ------------------------------------------------------------------ subscribers
     def upsert_subscriber(self, phone: str, lang: str, ttl_hours: float, token: str) -> tuple[dict, bool]:
         """Create, or refresh consent + expiry for an existing number. Returns (row, created)."""
