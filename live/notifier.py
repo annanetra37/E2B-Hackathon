@@ -383,18 +383,28 @@ class Notifier:
             return self.s.sms_team_lang if self.s.sms_team_lang in ("en", "hy", "both") else "both"
         return subscriber_lang if subscriber_lang in ("en", "hy") else "en"
 
+    async def current_email_recipients(self) -> list[dict]:
+        """Who gets the next alert in latest / recent mode. recent: every sign-up of the last
+        EMAIL_RECENT_MINUTES (a jury signing up together all get it); if there is none, the latest one."""
+        if self.s.email_recipients == "recent":
+            since = utcnow() - timedelta(minutes=self.s.email_recent_minutes)
+            subs = await self._db(self.store.recent_email_subscribers, since)
+            if subs:
+                return subs
+        row = await self._db(self.store.latest_email_subscriber)
+        return [row] if row and row.get("unsubscribed_at") is None else []
+
     async def _targets(self, for_recovery: bool = False) -> dict[str, tuple[int | None, str]]:
         """address (phone or email) -> (subscriber id or None for team members, language).
         Email with EMAIL_RECIPIENTS=latest: only the most recent sign-up (if not unsubscribed);
         for a "restored" message every stored, still-subscribed address may qualify (it goes to
         whoever got the outage alert, even if someone newer has signed up since)."""
         if self.channel == "email":
-            if self.s.email_recipients == "latest":
+            if self.s.email_recipients in ("latest", "recent"):
                 if for_recovery:
                     subs = await self._db(self.store.subscribed_email_rows)
                 else:
-                    row = await self._db(self.store.latest_email_subscriber)
-                    subs = [row] if row and row.get("unsubscribed_at") is None else []
+                    subs = await self.current_email_recipients()
             else:
                 subs = await self._db(self.store.active_email_subscribers)
             for s in subs:

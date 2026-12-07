@@ -396,6 +396,11 @@ class Store:
         return self.execute("SELECT * FROM email_subscribers ORDER BY consent_at DESC, id DESC LIMIT 1",
                             fetch="one")
 
+    def recent_email_subscribers(self, since) -> list[dict]:
+        """Still-subscribed addresses that signed up (or signed up again) at or after `since`."""
+        return self.execute("SELECT * FROM email_subscribers WHERE unsubscribed_at IS NULL AND consent_at >= ?"
+                            " ORDER BY consent_at, id", (since,), fetch="all")
+
     def subscribed_email_rows(self) -> list[dict]:
         """Every stored address that has not unsubscribed (any age)."""
         return self.execute("SELECT * FROM email_subscribers WHERE unsubscribed_at IS NULL", fetch="all")

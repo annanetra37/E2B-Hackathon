@@ -34,6 +34,11 @@ LEGACY_STATION_NAMES = {"digitech substation", "yerevan demo mini-substation"}
 STATION_NAME = "GreenTech Academy Substation"
 
 
+def _email_recipients() -> str:
+    v = _str("EMAIL_RECIPIENTS", "recent").lower()
+    return v if v in ("recent", "latest", "all") else ("latest" if v in ("last", "newest") else "recent")
+
+
 def _station_name() -> str:
     """DEMO_STATION_NAME, except the demo's earlier names (still set in some Railway projects)."""
     v = _str("DEMO_STATION_NAME", STATION_NAME)
@@ -131,7 +136,11 @@ class Settings:
     email_from: str = "GridBox Alerts <onboarding@resend.dev>"
     email_reply_to: str = ""
     email_always_notify: list = field(default_factory=list)
-    email_recipients: str = "latest"           # latest: alerts go only to the most recent sign-up (all kept) | all
+    # recent (default): everyone who signed up in the last EMAIL_RECENT_MINUTES (e.g. the whole jury);
+    # if nobody did, the most recent sign-up | latest: only the most recent sign-up | all: every sign-up
+    # from the last SUBSCRIBER_TTL_HOURS. recent and latest keep every address (none deleted after 24 h).
+    email_recipients: str = "recent"
+    email_recent_minutes: float = 30
     resend_url: str = "https://api.resend.com/emails"
 
     sms_enabled: bool = True
@@ -221,7 +230,8 @@ class Settings:
             email_from=_str("EMAIL_FROM", "GridBox Alerts <onboarding@resend.dev>") or "GridBox Alerts <onboarding@resend.dev>",
             email_reply_to=_str("EMAIL_REPLY_TO"),
             email_always_notify=[e.strip() for e in _str("EMAIL_ALWAYS_NOTIFY").split(",") if e.strip()],
-            email_recipients="all" if _str("EMAIL_RECIPIENTS", "latest").lower() == "all" else "latest",
+            email_recipients=_email_recipients(),
+            email_recent_minutes=max(1.0, _float("EMAIL_RECENT_MINUTES", 30)),
             sms_enabled=_bool("SMS_ENABLED", True),
             sms_provider=_str("SMS_PROVIDER", "console").lower(),
             twilio_account_sid=_str("TWILIO_ACCOUNT_SID"),
