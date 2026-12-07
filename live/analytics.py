@@ -80,7 +80,7 @@ def _episodes(events: list[dict], before: dict | None, incidents: list[dict], no
 def compute(*, events: list[dict], before: dict | None, start: datetime, end: datetime,
             incidents: list[dict] | None = None, now: datetime | None = None) -> dict:
     """KPIs over [start, end], all derived from the same state timeline that the page draws:
-      incidents        RED stretches that START inside the window
+      incidents        RED stretches inside the window (also ones that began earlier; startedBefore counts those)
       overloadMinutes  minutes of RED inside the window (ongoing ones count up to now)
       uptimePct        100 - RED share of the time with data (grey and before-monitoring time not counted)
       dataAvailabilityPct  share of the monitored time with data (not grey)
@@ -113,7 +113,8 @@ def compute(*, events: list[dict], before: dict | None, start: datetime, end: da
     return {
         "from": start, "to": end,
         "kpis": {
-            "incidents": len(started_in_window),
+            "incidents": len(rows),                                   # every incident on the timeline (= the list)
+            "startedBefore": len(rows) - len(started_in_window),      # of those, already running when the range began
             "overloadMinutes": round(per_state["red"] / 60, 1),
             "avgScreenS": avg("screenS"),
             "avgAlertS": avg("alertS"),

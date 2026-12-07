@@ -63,7 +63,9 @@ function render(a) {
   if (!$("from").value) { $("from").value = localInput(new Date(a.from)); $("to").value = localInput(new Date(a.to)); }
 
   $("k-inc").textContent = k.incidents;
-  $("k-ack").textContent = a.incidents.length ? t("{a} of {n} acknowledged", { a: k.acknowledged, n: a.incidents.length }) : t("none in this window");
+  $("k-ack").textContent = !a.incidents.length ? t("none in this window")
+    : t("{a} of {n} acknowledged", { a: k.acknowledged, n: a.incidents.length })
+      + (k.startedBefore ? ` · ${t("{n} started earlier", { n: k.startedBefore })}` : "");
   $("k-min").textContent = k.overloadMinutes.toFixed(1);
   $("k-up").textContent = fmtPct(k.uptimePct);
   $("k-data").textContent = fmtPct(k.dataAvailabilityPct);
@@ -90,7 +92,7 @@ function render(a) {
   $("inc-body").innerHTML = a.incidents.length ? a.incidents.slice().reverse().map(i => `
     <tr class="${i.ongoing ? "ongoing" : ""}">
       <td>${i.id}</td>
-      <td>${stamp(i.start)}</td>
+      <td>${stamp(i.start)}${new Date(i.start) < new Date(a.from) ? `<br><small>${esc(t("started before this range"))}</small>` : ""}</td>
       <td>${i.ongoing ? `<span class="pill st-fault">${esc(t("ongoing"))}</span>` : stamp(i.end)}</td>
       <td>${fmtDur(i.durationS)}</td>
       <td>${fmtS(i.screenS)}</td>
