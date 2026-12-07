@@ -84,7 +84,7 @@ def test_outage_and_restored_flow(tmp_path, db_url):
             di(demo, 0, off, seq=i)
         wait_for(lambda: state(c)["status"] == "red")
         outage = wait_for(lambda: texts(provider, "GridBox ALERT"))
-        assert "stopped supplying electricity" in outage[0] and "DigiTech Substation" in outage[0]
+        assert "stopped supplying electricity" in outage[0] and "GreenTech Academy Substation" in outage[0]
         assert len(outage) == 1
         assert texts(provider, "GridBox ԱՀԱԶԱՆԳ")                                 # team: both languages
         ev = wait_for(lambda: [e for e in c.get("/api/live/events").json()["events"]

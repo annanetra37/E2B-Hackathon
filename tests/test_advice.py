@@ -3,7 +3,7 @@ from live.advice import (MAX_CHARS, MAX_CHARS_BOTH, MAX_CHARS_HY, Episode, alert
                          lost_sms, recovery_sms, welcome_sms)
 from live.notifier import is_gsm7
 
-ST = "DigiTech Substation"
+ST = "GreenTech Academy Substation"
 
 
 def ep_for(power, current, voltage=229.0, pf=0.99, usual=9.0):
@@ -94,7 +94,7 @@ def test_compose_picks_language():
 def test_overload_texts():
     from live.advice import di_overload_cleared_sms, di_overload_sms
     t = check(di_overload_sms(station=ST, time="14:02:11"))
-    assert t.startswith("GridBox ALERT: Overload at DigiTech Substation since 14:02:11")
+    assert t.startswith("GridBox ALERT: Overload at GreenTech Academy Substation since 14:02:11")
     hy = di_overload_sms(station=ST, time="14:02:11")["hy"]
     assert hy.startswith("GridBox ԱՀԱԶԱՆԳ.") and "գերբեռնված" in hy
     b = di_overload_cleared_sms(station=ST, time="14:05:40", duration_s=209)

@@ -76,6 +76,20 @@ Health check: `/healthz`. If any program crashes, the container exits and Railwa
 3. Run the gateway **on site** (it must reach the devices on the substation network) and set
    `RUN_SIMULATOR=false`. The portal can stay in the cloud.
 
+## Pitch features (operator workflow and analytics)
+
+| Feature | Where |
+|---|---|
+| **"I'm on it" (acknowledge)** | `/live` incident box under the banner, and `/demo/sim` ("What happened"). Feed: "Acknowledged by Anna at 14:03, 42 s after alert". API `POST /api/live/ack {"name"}` |
+| **Time-to-alert** | `/live` incident box: *Switch → screen* (input changed → alarm shown, includes the hold) and *Switch → email/SMS* (→ first message accepted by the provider) |
+| **KPI strip** | `/live` under "Updated …": incidents, alarm minutes, average time to alert, uptime (last 24 h); click it for analytics |
+| **Analytics page** | `/analytics` (filters: 1 h / 6 h / 24 h / 7 d / 30 d or custom from-to in station time): KPIs, state timeline, incident table. From the grid map: click the LIVE station → *Analytics*. API `GET /api/live/analytics?hours=24` or `?from=2026-12-07T09:00&to=...` |
+| **Incident report** | `/analytics` → *Download CSV* (`/api/live/report.csv?...`) or *Print / save as PDF* |
+| **Live station on the grid map** | `/` : pulsing marker with a LIVE tag and the first row of the list |
+
+Incidents store when the input changed, when the alarm was shown, when the first alert was sent, who
+acknowledged and when (`events` table: `kind`, `trigger_at`, `detected_at`, `notified_at`, `ack_by`, `ack_at`).
+
 ## Live tab with the real gateway (DI)
 
 `LIVE_SIGNAL=di` makes the Yerevan dot on `/live` show the **real** on/off state of the lamp wired to
@@ -186,7 +200,7 @@ IWR405 gateway → MQTT/TLS broker → this app. Normally only an LED light is o
 the exact numbers (≈9 W with the light on, 0 W off: both are green, "normal use"). Plug in a hair
 dryer and power jumps to ~900–2,100 W: the dot turns red with a pulsing ring ("unusual · power
 spike") and everyone who signed up through the QR code gets an SMS with the exact power, e.g.
-*"E2B ALERT: Sudden power spike at DigiTech Substation: 2,134 W (usual 9 W, limit 1,000 W). 14:02:11"*.
+*"E2B ALERT: Sudden power spike at GreenTech Academy Substation: 2,134 W (usual 9 W, limit 1,000 W). 14:02:11"*.
 
 The hair dryer is only the stand's example: **any device that makes consumption jump above the
 usual level** triggers the alert (a 60 W bulb, a fan, a laptop charger, a kettle…).
@@ -199,7 +213,7 @@ Tune the floor on the admin page (in memory) or with `POWER_MIN_ALARM_W`.
 
 **SMS content** (`SMS_STYLE=tailored`, default) is written from the measured numbers, max 2 SMS:
 
-- *Alert:* "E2B ALERT DigiTech Substation 14:02:11: power jumped to 2,134 W (usual 9 W).
+- *Alert:* "E2B ALERT GreenTech Academy Substation 14:02:11: power jumped to 2,134 W (usual 9 W).
   9.3 A = 58% of the 16 A socket. Fix: if it is not needed, switch it off or unplug it; run heavy
   devices one at a time. Looks like a heating appliance (hair dryer, kettle or iron). It uses about
   2.1 kWh per hour." The device guess, the current vs `CIRCUIT_RATED_A`, voltage sag and power factor

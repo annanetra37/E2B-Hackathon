@@ -59,13 +59,13 @@ def test_resend_request_shape():
         return httpx.Response(200, json={"id": "em_1"})
 
     res = run(resend(handler, email_reply_to="team@e2b.am").send(
-        "ann@example.am", "GridBox ALERT: DigiTech Substation stopped supplying electricity at 14:02:11. Please check.",
+        "ann@example.am", "GridBox ALERT: GreenTech Academy Substation stopped supplying electricity at 14:02:11. Please check.",
         unsub_url="https://x.test/u/tok"))
     assert res.ok and res.provider_msg_id == "em_1"
     b = seen["body"]
     assert seen["url"] == "https://api.resend.com/emails" and seen["auth"] == "Bearer re_test"
     assert b["from"] == "GridBox Alerts <alerts@e2b.am>" and b["to"] == ["ann@example.am"] and b["reply_to"] == "team@e2b.am"
-    assert b["subject"] == "GridBox ALERT: DigiTech Substation stopped supplying electricity at 14:02:11"
+    assert b["subject"] == "GridBox ALERT: GreenTech Academy Substation stopped supplying electricity at 14:02:11"
     assert "https://x.test/u/tok" in b["html"] and "https://x.test/u/tok" in b["text"]
 
 
@@ -88,8 +88,8 @@ def test_resend_not_configured():
 
 
 def test_armenian_subject_is_meaningful():
-    s = ResendProvider.subject_of("GridBox ԱՀԱԶԱՆԳ. DigiTech Substation ենթակայանը 14:02:11-ից չի մատակարարում։ Խնդրում")
-    assert s.startswith("GridBox ԱՀԱԶԱՆԳ. DigiTech Substation")
+    s = ResendProvider.subject_of("GridBox ԱՀԱԶԱՆԳ. GreenTech Academy Substation ենթակայանը 14:02:11-ից չի մատակարարում։ Խնդրում")
+    assert s.startswith("GridBox ԱՀԱԶԱՆԳ. GreenTech Academy Substation")
 
 
 # ---------------------------------------------------------------- notifier fan-out by email

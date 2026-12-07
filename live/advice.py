@@ -146,7 +146,7 @@ def _alert_parts(ep: Episode, lang: str, station: str, time: str, rated_a: float
                "Ինչ անել․ անջատեք նոր միացված սարքը, հզոր սարքերը միացրեք մեկ առ մեկ։")
     elif pct >= 100:
         load = (f"{a} A is OVER the {rated_a:g} A socket limit ({pct:.0f}%), the breaker may trip." if en else
-                f"{a} Ա-ն ԳԵՐԱԶԱՆՑՈՒՄ է վարդակի {rated_a:g} Ա սահմանը ({pct:.0f}%), ավտոմատը կարող է անջատվել։")
+                f"{a} Ա-ն ԳԵՐԱԶԱՆՑՈՒՄ է {rated_a:g} Ա սահմանը ({pct:.0f}%)։")
         fix = ("Fix: unplug it NOW. Never run two heaters on one socket." if en else
                "Ինչ անել․ ԱՆՄԻՋԱՊԵՍ հանեք վարդակից։ Երկու տաքացուցիչ մեկ վարդակին մի միացրեք։")
     elif pct >= 80:

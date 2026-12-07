@@ -31,10 +31,57 @@ function icon(s) {
 
 function openStation(id) { window.location.href = `/substation/${encodeURIComponent(id)}`; }
 
+// ------------------------------------------------------------------ the live (real) station among the grid
+const LIVE_STATUS = { green: "ok", amber: "warning", red: "fault", grey: "offline" };
+let liveMarker = null, liveKey = "";
+async function loadLive() {
+  try {
+    const st = await getJSON("/api/live/state");
+    const status = LIVE_STATUS[st.status] || "offline";
+    const words = st.signal === "di" && st.diAlarm === "overload"
+      ? { ok: "Normal", fault: "OVERLOAD", offline: "No data", warning: "High load" }
+      : { ok: "Normal", fault: st.signal === "di" ? "Supply lost" : "Power spike", offline: "No data", warning: "High load" };
+    return { id: "__live__", live: true, name: st.station.name, region: "Live", lat: st.station.lat, lon: st.station.lng,
+             status, type: "live", headline: `Live · ${words[status]}` };
+  } catch (e) { return null; }
+}
+function liveIcon(s) {
+  return L.divIcon({
+    className: "",
+    html: `<div class="ss-marker live st-${s.status}"><span class="ring"></span><span class="core"></span><span class="live-tag">LIVE</span></div>`,
+    iconSize: [30, 30], iconAnchor: [15, 15],
+  });
+}
+function renderLive(s) {
+  if (!s) return;
+  const popup = `<b>${esc(s.name)}</b><br>${esc(s.headline)}<br>
+    <a href="/live">Open live view</a> · <a href="/analytics">Analytics</a>`;
+  if (!liveMarker) {
+    liveMarker = L.marker([s.lat, s.lon], { icon: liveIcon(s), title: s.name, zIndexOffset: 1000, riseOnHover: true })
+      .bindPopup(popup).addTo(map);
+    liveMarker.bindTooltip(`<b>${esc(s.name)}</b><br>${esc(s.headline)}`, { permanent: !narrow, direction: "right",
+      offset: [14, 0], className: `ss-label live-label st-${s.status}` });
+  }
+  const key = s.status + s.headline;
+  if (key !== liveKey) {
+    liveMarker.setIcon(liveIcon(s));
+    liveMarker.setPopupContent(popup);
+    liveMarker.setTooltipContent(`<b>${esc(s.name)}</b><br>${esc(s.headline)}`);
+    liveKey = key;
+  }
+}
+
 function renderList(subs) {
-  const sorted = [...subs].sort((a, b) =>
+  const sorted = [...subs].sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) ||
     (SEVERITY[b.status] - SEVERITY[a.status]) || a.name.localeCompare(b.name));
-  document.getElementById("list").innerHTML = sorted.map(s => `
+  document.getElementById("list").innerHTML = sorted.map(s => s.live ? `
+    <li class="st-${esc(s.status)} live-item">
+      <a href="/live">
+        <span class="dot" aria-hidden="true"></span>
+        <span class="sub-name">${esc(s.name)} <span class="live-badge">LIVE</span></span>
+        <span class="sub-headline">${esc(s.headline)} · <span class="sub-link" data-href="/analytics">Analytics</span></span>
+      </a>
+    </li>` : `
     <li class="st-${esc(s.status)}">
       <a href="/substation/${encodeURIComponent(s.id)}">
         <span class="dot shape-${esc(s.type)}" aria-hidden="true"></span>
@@ -86,8 +133,10 @@ async function refresh() {
   try {
     const [data, events] = await Promise.all([getJSON("/api/substations"), getJSON("/api/events?limit=12")]);
     document.getElementById("live-link").hidden = !data.live;
-    renderList(data.substations);
+    const live = data.live ? await loadLive() : null;
+    renderList(live ? [live, ...data.substations] : data.substations);
     renderMarkers(data.substations);
+    renderLive(live);
     document.getElementById("feed").innerHTML = events.length
       ? events.map(e => eventItem(e, true)).join("")
       : `<li><span></span><span class="hint">No changes yet.</span></li>`;
@@ -97,3 +146,9 @@ async function refresh() {
 }
 refresh();
 setInterval(refresh, 3000);
+
+// "Analytics" inside a list row: open analytics instead of the live view
+document.getElementById("list").addEventListener("click", ev => {
+  const t = ev.target.closest(".sub-link");
+  if (t) { ev.preventDefault(); window.location.href = t.dataset.href; }
+});

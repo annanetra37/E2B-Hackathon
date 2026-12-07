@@ -30,6 +30,16 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+LEGACY_STATION_NAMES = {"digitech substation", "yerevan demo mini-substation"}
+STATION_NAME = "GreenTech Academy Substation"
+
+
+def _station_name() -> str:
+    """DEMO_STATION_NAME, except the demo's earlier names (still set in some Railway projects)."""
+    v = _str("DEMO_STATION_NAME", STATION_NAME)
+    return STATION_NAME if not v or v.lower() in LEGACY_STATION_NAMES else v
+
+
 def _alert_channel() -> str:
     """ALERT_CHANNEL, also accepted lowercase or with the common typo (Railway names are case-sensitive)."""
     for name in ("ALERT_CHANNEL", "alert_channel", "ALERT_CHANEL", "alert_chanel", "Alert_Channel"):
@@ -80,7 +90,7 @@ class Settings:
     enabled: bool = False
     source: str = "live"                       # live | simulator
     station_id: str = "YVN-DEMO-01"
-    station_name: str = "DigiTech Substation"
+    station_name: str = "GreenTech Academy Substation"
     lat: float = 40.1777
     lng: float = 44.5126
     tz: str = "Asia/Yerevan"
@@ -169,7 +179,7 @@ class Settings:
             enabled=_bool("DEMO_ENABLED", False),
             source=_str("DEMO_SOURCE", "live").lower() or "live",
             station_id=_str("DEMO_STATION_ID", "YVN-DEMO-01"),
-            station_name=_str("DEMO_STATION_NAME", "DigiTech Substation"),
+            station_name=_station_name(),
             lat=_float("DEMO_LAT", 40.1777),
             lng=_float("DEMO_LNG", 44.5126),
             tz=_str("TZ", "Asia/Yerevan") or "Asia/Yerevan",

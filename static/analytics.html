@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analytics · GridBox</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='2' y='8' width='3' height='6' fill='%231d2b33'/><rect x='6.5' y='4' width='3' height='10' fill='%231d2b33'/><rect x='11' y='2' width='3' height='12' fill='%23cf3328'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/live.css">
+<link rel="stylesheet" href="/static/analytics.css">
+</head>
+<body class="an-body">
+<nav class="topnav" aria-label="Main">
+  <a href="/">All substations</a>
+  <a href="/demo/sim">Simulator</a>
+  <a href="/live">Live <span class="live-badge">LIVE</span></a>
+  <a href="/analytics" aria-current="page">Analytics</a>
+  <a href="/demo/join" class="nav-cta" data-alert-label="nav">Get SMS alerts</a>
+</nav>
+<main class="an-wrap">
+  <header class="an-head">
+    <div>
+      <p class="an-kicker">Station analytics</p>
+      <h1 id="an-station">Loading…</h1>
+      <p class="an-range" id="an-range"></p>
+    </div>
+    <div class="an-actions">
+      <a class="btn secondary" id="csv-link" href="/api/live/report.csv?hours=24" download>Download CSV</a>
+      <button class="btn" id="print-btn" type="button">Print / save as PDF</button>
+    </div>
+  </header>
+
+  <section class="an-filters" aria-label="Time range">
+    <div class="presets" role="group" aria-label="Quick ranges">
+      <button type="button" data-hours="1">Last hour</button>
+      <button type="button" data-hours="6">6 hours</button>
+      <button type="button" data-hours="24">24 hours</button>
+      <button type="button" data-hours="168">7 days</button>
+      <button type="button" data-hours="720">30 days</button>
+    </div>
+    <form class="custom" id="custom">
+      <label>From <input type="datetime-local" id="from" required></label>
+      <label>To <input type="datetime-local" id="to" required></label>
+      <button class="btn" type="submit">Apply</button>
+      <span class="hint" id="tz-note"></span>
+    </form>
+  </section>
+
+  <section class="an-kpis" id="kpis" aria-live="polite">
+    <div class="an-kpi"><span>Incidents</span><b id="k-inc">–</b><small id="k-ack"></small></div>
+    <div class="an-kpi"><span>Alarm time</span><b id="k-min">–</b><small>minutes in overload</small></div>
+    <div class="an-kpi"><span>Uptime</span><b id="k-up">–</b><small>time with data and no alarm</small></div>
+    <div class="an-kpi"><span>Data availability</span><b id="k-data">–</b><small>time the gateway was reporting</small></div>
+    <div class="an-kpi"><span>Switch → screen</span><b id="k-screen">–</b><small>average, includes 3 s safety hold</small></div>
+    <div class="an-kpi"><span id="k-alert-label">Switch → alert sent</span><b id="k-alert">–</b><small>average</small></div>
+    <div class="an-kpi"><span>Time to acknowledge</span><b id="k-ackt">–</b><small>average, after the alarm</small></div>
+  </section>
+
+  <section class="an-card">
+    <h2>State over time</h2>
+    <div class="timeline" id="timeline" role="img" aria-label="Station state over the selected time"></div>
+    <div class="tl-axis" id="tl-axis"></div>
+    <p class="chart-legend"><span class="sw sw-on"></span>Normal <span class="sw sw-off"></span>Overload <span class="sw sw-grey"></span>No data <span class="sw sw-none"></span>Before monitoring</p>
+  </section>
+
+  <section class="an-card">
+    <h2>Incidents <span class="hint" id="inc-count"></span></h2>
+    <div class="table-wrap">
+      <table class="an-table">
+        <thead><tr>
+          <th>#</th><th>Start</th><th>End</th><th>Duration</th><th>Switch → screen</th><th id="th-alert">Switch → alert</th>
+          <th>Notified</th><th>Acknowledged</th>
+        </tr></thead>
+        <tbody id="inc-body"><tr><td colspan="8" class="hint">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+  <p class="hint an-foot" id="an-foot"></p>
+</main>
+<script src="/static/common.js"></script>
+<script src="/static/analytics.js"></script>
+</body>
+</html>
